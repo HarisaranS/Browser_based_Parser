@@ -1,0 +1,7 @@
+node_modules
+dist
+.vite
+wasm-evtx/target
+wasm-evtx/pkg
+.DS_Store
+*.log

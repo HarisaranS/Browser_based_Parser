@@ -8,7 +8,7 @@ All parsing runs in the browser. No evidence leaves the machine.
 
 | Area | What it does |
 |------|----------------|
-| **Evidence Intake** | Drag-and-drop ingestion of LNK, EVTX, registry hive/`.reg`, Prefetch (`.pf`), and images (PNG / JPEG / BMP / GIF). SHA-256, magic-byte detection, Shannon entropy. |
+| **Evidence Intake** | Drag-and-drop ingestion of LNK, EVTX, registry hive, Prefetch (`.pf`), and images (PNG / JPEG / BMP / GIF). SHA-256, magic-byte detection, Shannon entropy. |
 | **Dashboard / Case Overview** | Case metadata, severity counts, MITRE coverage, and investigation progress checklist. |
 | **Timeline** | Chronological grouping of findings with filters, entity highlight, analyst notes, and Map MITRE. |
 | **Findings Matrix** | Sortable/filterable indicator table with detail popup, notes, and MITRE tagging. |
@@ -21,7 +21,7 @@ All parsing runs in the browser. No evidence leaves the machine.
 
 - **LNK** — target path, working directory, arguments, MAC, volume serial, timestamps  
 - **EVTX** — WebAssembly parser; logon (4624/4625), process create (4688), scheduled tasks (4698), services (7045), account create (4720), Sysmon  
-- **Registry** — binary hive + `.reg` text export; persistence-path heuristics  
+- **Registry** — binary hive parsing with persistence-path heuristics  
 - **Prefetch** — executable name, run count, run timestamps, referenced files, volume info  
 - **Images** — EXIF/PNG chunks, LSB / chi-squared / entropy, appended-data detection, risk assessment  
 
@@ -55,7 +55,7 @@ pnpm lint       # oxlint
 src/
   pages/           # Dashboard, War Room, Intake, Timeline, Findings, Stego, Correlation, Workspace, Export
   parsers/         # LNK, EVTX, registry, prefetch, stegano helpers
-  malai/           # Full steganography analyzer suite (UI + LSB/enterprise utils)
+  stegno/          # Full steganography analyzer suite (UI + LSB/enterprise utils)
   store/           # Zustand case / findings / MITRE state
   workers/         # parserWorker.ts
   wasm-evtx/       # EVTX WASM bindings
@@ -68,11 +68,3 @@ src/
 - **100% client-side** — files are read and hashed in-browser; nothing is uploaded to a server by this app.  
 - Practical intake caps apply in Evidence Intake (per-file / total size) to keep the tab responsive.  
 - EVTX and large hives are CPU-heavy; parsing runs in a worker with a timeout.
-
-## Branding
-
-Product branding is **BlackPerl** (UI logo, export PDF header, case default name). The workbench shell is labeled **PWNDORA Insight / Forensic Hub**.
-
-## License
-
-Private project. All rights reserved unless otherwise stated by the repository owner.

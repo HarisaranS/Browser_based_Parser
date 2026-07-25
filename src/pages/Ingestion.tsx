@@ -120,13 +120,13 @@ export function Ingestion() {
           ref={inputRef}
           type="file"
           multiple
-          accept=".lnk,.hiv,.reg,.evtx,.pf,.png,.jpg,.jpeg,.bmp"
+          accept=".lnk,.hiv,.evtx,.pf,.png,.jpg,.jpeg,.bmp"
           onChange={handleFileInput}
           className="hidden"
         />
         <Upload className={`w-10 h-10 mx-auto mb-4 transition-colors ${dragOver ? 'text-accent' : 'text-text-muted'}`} />
         <p className="text-sm text-text-primary font-bold mb-1">Drag and drop forensic files or click to navigate</p>
-        <p className="text-xs text-text-muted">Compatible extensions: .lnk, .evtx, .pf, .reg, .hiv, .png, .jpg, .bmp (Max 256MB per file)</p>
+        <p className="text-xs text-text-muted">Compatible extensions: .lnk, .evtx, .pf, .hiv, .png, .jpg, .bmp (Max 256MB per file)</p>
       </div>
 
       {/* Ingestion Table */}

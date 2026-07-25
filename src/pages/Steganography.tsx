@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { ScanSearch } from 'lucide-react';
-import ImageSteganographyAnalyzer from '../malai/components/stego/ImageSteganographyAnalyzer';
-import type { Finding } from '../malai/parsers/types';
+import ImageSteganographyAnalyzer from '../stegno/components/stego/ImageSteganographyAnalyzer';
+import type { Finding } from '../stegno/parsers/types';
 import { useForensicStore } from '../store';
 import type { ForensicFinding, MitreTag } from '../types';
 

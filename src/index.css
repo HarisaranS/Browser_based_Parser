@@ -20,7 +20,7 @@
   --color-severity-low: var(--severity-low);
   --color-severity-info: var(--severity-info);
 
-  /* Legacy tokens from the malai steganography workbench */
+  /* Legacy tokens used by the steganography workbench */
   --color-ink: #0b1220;
   --color-panel: #111a2e;
   --color-edge: #1f2c47;

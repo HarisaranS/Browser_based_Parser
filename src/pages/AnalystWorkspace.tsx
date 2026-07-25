@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { BookOpen, Flag, NotebookPen, PlusCircle, StickyNote, Tag, Search, Trash2, X, Clock, FileText } from 'lucide-react';
 import { useForensicStore } from '../store';
+import { normalizeMitreCode, lookupMitreName } from '../utils/forensicUtils';
 import type { ForensicFinding } from '../types';
 
 export function AnalystWorkspace() {
@@ -67,13 +68,12 @@ export function AnalystWorkspace() {
 
   const handleAddMitreTag = () => {
     if (!selectedRecord || !mitreInput.trim()) return;
-    const code = mitreInput.trim().toUpperCase();
-    if (!/^T\d{4}(\.\d{3})?$/.test(code)) {
+    const code = normalizeMitreCode(mitreInput);
+    if (!code) {
       alert('Invalid MITRE ATT&CK technique code format. Use format: T1059 or T1059.001');
-      setMitreInput('');
       return;
     }
-    const name = mitreNameInput.trim() || code;
+    const name = lookupMitreName(code, mitreNameInput);
     addMitreTagToRecord(selectedRecord.id, code, name, 0.85);
     setMitreInput('');
     setMitreNameInput('');

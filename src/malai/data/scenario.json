@@ -1,0 +1,19 @@
+{
+  "caseId": "BSCDS26-DILE-01",
+  "title": "Suspected After-Hours USB Exfiltration by HR Employee",
+  "classification": "Training Scenario — Synthetic Data",
+  "summary": "A mid-size company's HR department reported that an employee, Jordan Avery, was observed transferring files to a personal USB drive during after-hours sessions over the past two weeks. The security team seized a workstation and a USB device. The USB contained several Windows Shell Link (.lnk) shortcuts and the workstation's Security and System event logs (.evtx) were preserved. Your task is to correlate the two artifact types: the LNK files reveal what was launched and from where (and which machine created them), while the EVTX logs reveal logon activity, process execution, scheduled-task creation, account creation, and newly installed services around the same window.",
+  "objectives": [
+    "Identify the target paths and command-line arguments referenced by the LNK shortcuts to determine what was executed or staged.",
+    "Use LNK timestamps (creation/access/write) and the TrackerDataBlock MachineID to attribute activity to a specific host.",
+    "Correlate EVTX events 4624/4625 for anomalous logons (interactive vs. network vs. RDP) and brute-force patterns.",
+    "Review 4688 process creation events for living-off-the-land binaries and suspicious command lines.",
+    "Flag any 4698 scheduled tasks, 4720 new accounts, or 7045 services that establish persistence.",
+    "Tag findings with MITRE ATT&CK techniques and add analyst notes for the case file."
+  ],
+  "artifacts": {
+    "lnk": "USB-acquired .lnk shortcuts (target path, arguments, timestamps, originating MachineID).",
+    "evtx": "Workstation Security.evtx and System.evtx covering the two-week window."
+  },
+  "note": "All files are synthetic and generated for the PWNDORA cybersecurity training platform. No real PII is present."
+}

@@ -18,9 +18,11 @@
     "date-fns": "^4.4.0",
     "framer-motion": "^12.42.2",
     "idb": "^8.0.3",
+    "jszip": "^3.10.1",
     "lucide-react": "^1.25.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
+    "react-dropzone": "^19.1.1",
     "tailwind-merge": "^3.6.0",
     "uuid": "^14.0.1",
     "zustand": "^5.0.14"

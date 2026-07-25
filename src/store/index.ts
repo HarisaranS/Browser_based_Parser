@@ -109,16 +109,20 @@ export const useForensicStore = create<ForensicState>((set) => ({
   setHighlightedEntity: (entity) => set({ highlightedEntity: entity }),
 
   addNoteToRecord: (findingId, note) => set((s) => ({
-    records: s.records.map((r) =>
-      r.id === findingId && r.notes.length < 100 ? { ...r, notes: [...r.notes, note] } : r
-    ),
+    records: s.records.map((r) => {
+      if (r.id !== findingId) return r;
+      const notes = r.notes ?? [];
+      if (notes.length >= 100) return r;
+      return { ...r, notes: [...notes, note] };
+    }),
   })),
   addMitreTagToRecord: (findingId, code, name, confidence) => set((s) => ({
-    records: s.records.map((r) =>
-      r.id === findingId
-        ? { ...r, mitreTags: r.mitreTags.some((t) => t.code === code) ? r.mitreTags : [...r.mitreTags, { code, name, confidence }] }
-        : r
-    ),
+    records: s.records.map((r) => {
+      if (r.id !== findingId) return r;
+      const mitreTags = r.mitreTags ?? [];
+      if (mitreTags.some((t) => t.code === code)) return { ...r, mitreTags };
+      return { ...r, mitreTags: [...mitreTags, { code, name, confidence }] };
+    }),
   })),
 
   searchQuery: '',

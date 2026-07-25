@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Shield, LayoutDashboard, Upload, Clock, Table2, Network, Download, Compass, NotebookPen, Sun, Moon, ChevronLeft, Menu } from 'lucide-react';
+import { Shield, LayoutDashboard, Upload, Clock, Table2, Network, Download, Compass, NotebookPen, ScanSearch, Sun, Moon, ChevronLeft, Menu } from 'lucide-react';
 import { useForensicStore } from '../store';
 import { BlackPearlLogo } from './BlackPearlLogo';
 import type { Page } from '../types';
@@ -10,6 +10,7 @@ const NAV_ITEMS: { page: Page; label: string; icon: typeof Shield }[] = [
   { page: 'ingestion', label: 'Evidence Intake', icon: Upload },
   { page: 'timeline', label: 'Timeline', icon: Clock },
   { page: 'findings', label: 'Findings Matrix', icon: Table2 },
+  { page: 'stego', label: 'Steganography', icon: ScanSearch },
   { page: 'correlation', label: 'Entity Correlation', icon: Network },
   { page: 'workspace', label: 'Analyst Workspace', icon: NotebookPen },
   { page: 'export', label: 'Evidence Export', icon: Download },

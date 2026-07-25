@@ -191,16 +191,18 @@ function generateLNKFindings(data: ReturnType<typeof parseLNK>, source: string):
     severity: 'low',
   }));
 
-  findings.push(finding({
-    id: safeRandomId(),
-    timestamp: data.accessTime !== 'N/A' ? data.accessTime : ts,
-    artifactType: 'lnk',
-    sourceFile: source,
-    extractedField: 'Access Time',
-    value: data.accessTime,
-    forensicSignificance: 'Last access time indicates when the target was last accessed through this shortcut.',
-    severity: 'low',
-  }));
+  if (data.accessTime && data.accessTime !== 'N/A') {
+    findings.push(finding({
+      id: safeRandomId(),
+      timestamp: data.accessTime,
+      artifactType: 'lnk',
+      sourceFile: source,
+      extractedField: 'Access Time',
+      value: data.accessTime,
+      forensicSignificance: 'Last access time indicates when the target was last accessed through this shortcut.',
+      severity: 'low',
+    }));
+  }
 
   if (data.volumeSerialNumber && data.volumeSerialNumber !== 'N/A') {
     findings.push(finding({
@@ -225,6 +227,19 @@ function generateLNKFindings(data: ReturnType<typeof parseLNK>, source: string):
       value: data.volumeType,
       forensicSignificance: 'Volume type (Fixed, Removable, Remote) indicates storage medium used.',
       severity: 'info',
+    }));
+  }
+
+  if (data.volumeLabel && data.volumeLabel !== 'N/A') {
+    findings.push(finding({
+      id: safeRandomId(),
+      timestamp: ts,
+      artifactType: 'lnk',
+      sourceFile: source,
+      extractedField: 'Volume Label',
+      value: data.volumeLabel,
+      forensicSignificance: 'Volume label provides a human-readable identifier for the storage volume — useful for USB drive attribution.',
+      severity: 'medium',
     }));
   }
 
@@ -257,6 +272,8 @@ function generateLNKFindings(data: ReturnType<typeof parseLNK>, source: string):
 
 function generateRegistryFindings(data: ReturnType<typeof parseRegistry>, source: string): ForensicFinding[] {
   const findings: ForensicFinding[] = [];
+  const MAX_FINDINGS = 500;
+  const MAX_VALUE_FINDINGS = 200;
 
   findings.push(finding({
     id: safeRandomId(),
@@ -277,8 +294,14 @@ function generateRegistryFindings(data: ReturnType<typeof parseRegistry>, source
     'AmCache', 'ShimCache', 'SRUM', 'BAM', 'DAM',
   ];
 
+  let valueFindings = 0;
+
   for (const key of data.keys.slice(0, 2000)) {
+    if (findings.length >= MAX_FINDINGS) break;
+
     const isSignificant = significantKeys.some((sk) => key.path.toLowerCase().includes(sk.toLowerCase()));
+    if (!isSignificant && key.values.length === 0 && findings.length > 50) continue;
+
     const severity = isSignificant ? 'high' as const : 'medium' as const;
 
     findings.push(finding({
@@ -295,6 +318,7 @@ function generateRegistryFindings(data: ReturnType<typeof parseRegistry>, source
     }));
 
     for (const val of key.values.slice(0, 50)) {
+      if (findings.length >= MAX_FINDINGS || valueFindings >= MAX_VALUE_FINDINGS) break;
       if (val.name === '(Default)' && val.data === '') continue;
       const isSuspicious = key.path.toLowerCase().includes('run') && val.data.toLowerCase().includes('.exe');
       findings.push(finding({
@@ -310,126 +334,198 @@ function generateRegistryFindings(data: ReturnType<typeof parseRegistry>, source
         severity: isSuspicious ? 'critical' : 'medium',
         raw: JSON.stringify({ key: key.path, valueName: val.name, valueType: val.type, data: val.data }),
       }));
+      valueFindings++;
     }
   }
 
   return findings;
 }
 
+function evtxFinding(
+  record: EVTXRecord, source: string, field: string, value: string, sig: string, sev: 'critical' | 'high' | 'medium' | 'low' | 'info',
+): ForensicFinding {
+  return finding({
+    id: safeRandomId(), timestamp: record.timestamp, artifactType: 'evtx', sourceFile: source,
+    extractedField: `[${record.eventId}] ${field}`, value, forensicSignificance: sig, severity: sev,
+    raw: `Provider: ${record.providerName} | Channel: ${record.channel} | Computer: ${record.computer} | RecordID: ${record.eventRecordId}`,
+  });
+}
+
+function safeStr(d: Record<string, string>, ...keys: string[]): string {
+  for (const k of keys) { const v = d[k]; if (v && v !== '-') return v; }
+  return '';
+}
+
+const LOGON_TYPES: Record<string, string> = {
+  '2': 'Interactive (logon at keyboard/screen)',
+  '3': 'Network (\\\\share or iis)',
+  '4': 'Batch (scheduled task)',
+  '5': 'Service (service startup)',
+  '7': 'Unlock (workstation unlocked)',
+  '8': 'NetworkCleartext (credential sent in cleartext)',
+  '9': 'NewCredentials (RunAs)',
+  '10': 'RemoteInteractive (RDP/Terminal Services)',
+  '11': 'CachedInteractive (cached domain credentials)',
+};
+
 function generateEVTXFindings(data: EVTXData, source: string): ForensicFinding[] {
   const findings: ForensicFinding[] = [];
 
-  const importantEvents: Record<number, { significance: string; severity: 'critical' | 'high' | 'medium' | 'low' | 'info' }> = {
-    1: { significance: 'SYSMON PROCESS CREATE: New process spawned. Check command-line arguments and parent process for malicious execution.', severity: 'high' },
-    2: { significance: 'SYSMON FILE CREATION TIME CHANGE: File creation timestamp altered — possible timestomping anti-forensics.', severity: 'critical' },
-    3: { significance: 'SYSMON NETWORK CONNECTION: Outbound connection detected. Check destination IP/port for C2 communication.', severity: 'high' },
-    4: { significance: 'SYSMON SERVICE STATE CHANGE: Service state changed — monitor for persistence manipulation.', severity: 'medium' },
-    5: { significance: 'SYSMON PROCESS TERMINATED: Process terminated. Correlate with creation events for lifecycle analysis.', severity: 'info' },
-    6: { significance: 'SYSMON DRIVER LOADED: Kernel driver loaded — check for vulnerable or malicious driver loading.', severity: 'high' },
-    7: { significance: 'SYSMON IMAGE LOADED: DLL/module loaded. Check for DLL sideloading or injection.', severity: 'medium' },
-    8: { significance: 'SYSMON CREATE REMOTE THREAD: Remote thread injection detected — strong indicator of code injection.', severity: 'critical' },
-    9: { significance: 'SYSMON PROCESS ACCESS: Process accessed another process — possible credential dumping or injection.', severity: 'critical' },
-    10: { significance: 'SYSMON PROCESS ACCESS: Process accessed another process — possible credential dumping (ProcessAccess).', severity: 'critical' },
-    11: { significance: 'SYSMON FILE CREATE: File created on disk. Check for malware droppers or suspicious file creation.', severity: 'high' },
-    12: { significance: 'SYSMON REGISTRY EVENT: Registry key/value created or deleted. Check for persistence or configuration changes.', severity: 'high' },
-    13: { significance: 'SYSMON REGISTRY VALUE SET: Registry value modified — check for persistence, defense evasion, or privilege escalation.', severity: 'high' },
-    14: { significance: 'SYSMON REGISTRY KEY RENAME: Registry key renamed — possible defense evasion technique.', severity: 'medium' },
-    15: { significance: 'SYSMON FILE CREATE STREAM HASH: Alternate data stream created — check for hidden data or malicious payloads.', severity: 'high' },
-    16: { significance: 'SYSMON CONFIG CHANGE: Sysmon configuration changed — possible tampering to evade detection.', severity: 'critical' },
-    17: { significance: 'SYSMON PIPE EVENT: Named pipe created or connected — check for lateral movement or C2.', severity: 'high' },
-    18: { significance: 'SYSMON WMI EVENT: WMI event filter/activity detected — common persistence and execution mechanism.', severity: 'high' },
-    19: { significance: 'SYSMON DNS QUERY: DNS query performed. Check for DGA domains or suspicious resolution.', severity: 'high' },
-    22: { significance: 'SYSMON DNS QUERY (v2): DNS query performed. Inspect queried domain for C2 or exfiltration indicators.', severity: 'high' },
-    23: { significance: 'SYSMON FILE DELETE: File deleted — check for anti-forensics or evidence destruction.', severity: 'high' },
-    25: { significance: 'SYSMON PROCESS TAMPERING: Process image modified in memory — strong indicator of process hollowing or injection.', severity: 'critical' },
-    26: { significance: 'SYSMON FILE DELETE DETECTED: File deletion detected. Check for evidence destruction.', severity: 'medium' },
-    27: { significance: 'SYSMON FILE BLOCK EXECUTABLE: File execution blocked by policy.', severity: 'info' },
-    28: { significance: 'SYSMON FILE BLOCK SHRED: File shred operation blocked.', severity: 'info' },
-    29: { significance: 'SYSMON FILE BLOCK EXE: Executable file creation blocked.', severity: 'info' },
-    4624: { significance: 'SUCCESSFUL LOGON: Indicates successful authentication. Track source IP and logon type for lateral movement.', severity: 'high' },
-    4625: { significance: 'FAILED LOGON: Brute force or credential stuffing may be occurring. Check for multiple failures from same source.', severity: 'critical' },
-    4634: { significance: 'LOGOFF: Account logoff recorded. Correlate with logon events for session duration.', severity: 'info' },
-    4648: { significance: 'LOGON WITH EXPLICIT CREDS: RunAs or alternate credentials used — check for lateral movement.', severity: 'high' },
-    4662: { significance: 'OBJECT ACCESS: An operation was performed on an object — check for sensitive data access.', severity: 'medium' },
-    4672: { significance: 'SPECIAL PRIVILEGES ASSIGNED: Admin privileges assigned to logon session.', severity: 'high' },
-    4688: { significance: 'PROCESS CREATION: New process spawned. Check command-line for malicious execution.', severity: 'high' },
-    4697: { significance: 'SERVICE INSTALLED: Service installed — check for persistence mechanism.', severity: 'critical' },
-    4698: { significance: 'SCHEDULED TASK CREATED: Persistence mechanism detected. Examine task actions and triggers.', severity: 'critical' },
-    4699: { significance: 'SCHEDULED TASK DELETED: Scheduled task deleted — possible anti-forensics.', severity: 'medium' },
-    4700: { significance: 'SCHEDULED TASK ENABLED: Scheduled task enabled — verify legitimacy.', severity: 'medium' },
-    4701: { significance: 'SCHEDULED TASK DISABLED: Scheduled task disabled — possible defense evasion.', severity: 'medium' },
-    4702: { significance: 'SCHEDULED TASK UPDATED: Scheduled task updated — check for persistence changes.', severity: 'medium' },
-    4720: { significance: 'USER ACCOUNT CREATED: New account created — check for unauthorized access or persistence.', severity: 'critical' },
-    4722: { significance: 'USER ACCOUNT ENABLED: User account enabled.', severity: 'info' },
-    4724: { significance: 'ACCOUNT PASSWORD RESET ATTEMPT: Password reset attempted — possible credential compromise.', severity: 'high' },
-    4728: { significance: 'SECURITY-ENABLED GLOBAL GROUP MEMBER ADDED: User added to privileged group.', severity: 'high' },
-    4732: { significance: 'SECURITY-ENABLED LOCAL GROUP MEMBER ADDED: User added to local group.', severity: 'medium' },
-    4735: { significance: 'LOCAL GROUP CHANGED: Security group changed — check for privilege escalation.', severity: 'medium' },
-    4738: { significance: 'USER ACCOUNT CHANGED: User account attributes modified.', severity: 'medium' },
-    4756: { significance: 'SECURITY-ENABLED UNIVERSAL GROUP MEMBER ADDED: User added to universal group.', severity: 'medium' },
-    4765: { significance: 'SID HISTORY ENABLED: SID history attribute enabled — possible Golden Ticket attack.', severity: 'critical' },
-    4776: { significance: 'NTLM AUTHENTICATION: Domain controller validated NTLM credentials.', severity: 'medium' },
-    4778: { significance: 'TERMSERVICES SESSION RECONNECT: RDP session reconnected — check for lateral movement.', severity: 'high' },
-    5140: { significance: 'NETWORK SHARE ACCESS: Shared folder accessed — check for lateral movement or data exfiltration.', severity: 'high' },
-    5145: { significance: 'NETWORK SHARE OBJECT ACCESS: Network share object checked or accessed.', severity: 'medium' },
-    7045: { significance: 'SERVICE INSTALLED: New Windows service created — common persistence mechanism.', severity: 'critical' },
-  };
-
   for (const record of data.records.slice(0, 5000)) {
-    const eventInfo = importantEvents[record.eventId];
-    const eventDataStr = Object.entries(record.eventData)
-      .map(([k, v]) => `${k}: ${v}`)
-      .join(' | ');
+    const { eventId, eventData, timestamp, providerName, channel, computer } = record;
 
-    const image = record.eventData['Image'] || record.eventData['NewProcessName'] || record.eventData['TargetUserName'] || '';
-    const commandLine = record.eventData['CommandLine'] || record.eventData['NewProcessName'] || '';
-    const targetFilename = record.eventData['TargetFilename'] || record.eventData['ObjectName'] || '';
-    const srcIp = record.eventData['IpAddress'] || record.eventData['SourceAddress'] || '';
-    const destIp = record.eventData['DestinationIp'] || record.eventData['TargetAddress'] || '';
-    const hashes = record.eventData['Hashes'] || '';
-    const user = record.eventData['User'] || record.eventData['SubjectUserName'] || '';
+    // 4624/4625 — Logon events
+    if (eventId === 4624 || eventId === 4625) {
+      const subjectUser = safeStr(eventData, 'SubjectUserName', 'SubjectUserSid');
+      const targetUser = safeStr(eventData, 'TargetUserName', 'TargetUserSid');
+      const srcIp = safeStr(eventData, 'IpAddress', 'SourceAddress');
+      const logonType = eventData['LogonType'] || '';
+      const authPkg = safeStr(eventData, 'AuthenticationPackageName', 'LogonProcessName');
+      const isSuccess = eventId === 4624;
+      const prefix = isSuccess ? 'SUCCESSFUL LOGON' : 'FAILED LOGON';
 
-    let significance = eventInfo?.significance || `Windows Event Log entry from ${record.providerName}. Event ID: ${record.eventId}.`;
-    let severity: 'critical' | 'high' | 'medium' | 'low' | 'info' = eventInfo?.severity || 'info';
+      if (targetUser) findings.push(evtxFinding(record, source, 'Target User', targetUser,
+        `${prefix}: Account "${targetUser}" ${isSuccess ? 'authenticated successfully' : 'failed to authenticate'}.`, isSuccess ? 'high' : 'critical'));
+      if (subjectUser && subjectUser !== targetUser) findings.push(evtxFinding(record, source, 'Subject User', subjectUser,
+        `${prefix}: Initiating user "${subjectUser}" performed the logon operation.`, 'medium'));
+      if (srcIp && srcIp !== '-' && srcIp !== '::1') findings.push(evtxFinding(record, source, 'Source IP Address', srcIp,
+        `${prefix}: Remote logon originated from ${srcIp} — track for lateral movement.`, isSuccess ? 'high' : 'critical'));
+      if (logonType) findings.push(evtxFinding(record, source, 'Logon Type', `${logonType} (${LOGON_TYPES[logonType] || 'Unknown'})`,
+        `${prefix}: Logon type ${logonType} indicates the authentication method used.`, 'medium'));
+      if (authPkg) findings.push(evtxFinding(record, source, 'Authentication Package', authPkg,
+        `${prefix}: Authentication package "${authPkg}" validated the credentials.`, 'info'));
 
-    if (!eventInfo) {
-      if (record.eventId >= 1 && record.eventId <= 30) {
-        significance = `Sysmon Event ID ${record.eventId} from ${record.providerName}. Channel: ${record.channel}.`;
-        severity = 'medium';
-      } else if (record.eventId >= 4600 && record.eventId < 4700) {
-        significance = `Security Event ID ${record.eventId} from ${record.providerName}. Channel: ${record.channel}.`;
-        severity = 'medium';
-      } else if (record.eventId >= 7000 && record.eventId < 7100) {
-        significance = `System Service Event ID ${record.eventId} from ${record.providerName}.`;
-        severity = 'medium';
+      if (!subjectUser && !targetUser && !srcIp && !logonType && !authPkg) {
+        findings.push(evtxFinding(record, source, `Event ID ${eventId}`,
+          `Provider: ${providerName} | Channel: ${channel} | Computer: ${computer}`,
+          isSuccess ? 'Successful authentication recorded.' : 'Failed authentication recorded.', isSuccess ? 'medium' : 'high'));
       }
+      continue;
     }
 
-    const valueParts = [
-      `Provider: ${record.providerName}`,
-      `Channel: ${record.channel}`,
-      `Computer: ${record.computer}`,
-      `RecordID: ${record.eventRecordId}`,
-    ];
-    if (image) valueParts.push(`Image: ${image}`);
-    if (commandLine) valueParts.push(`CmdLine: ${commandLine}`);
-    if (targetFilename) valueParts.push(`Target: ${targetFilename}`);
-    if (srcIp) valueParts.push(`SrcIP: ${srcIp}`);
-    if (destIp) valueParts.push(`DestIP: ${destIp}`);
-    if (user) valueParts.push(`User: ${user}`);
-    if (hashes) valueParts.push(`Hashes: ${hashes}`);
+    // 4688 — Process creation
+    if (eventId === 4688) {
+      const newProc = safeStr(eventData, 'NewProcessName', 'ProcessName');
+      const parentProc = safeStr(eventData, 'ParentProcessName');
+      const cmdLine = safeStr(eventData, 'CommandLine');
+      const pid = safeStr(eventData, 'NewProcessId', 'ProcessId');
+      const parentPid = safeStr(eventData, 'ParentProcessId');
+      const subjectUser = safeStr(eventData, 'SubjectUserName');
 
-    findings.push(finding({
-      id: safeRandomId(),
-      timestamp: record.timestamp,
-      artifactType: 'evtx',
-      sourceFile: source,
-      extractedField: `Event ID ${record.eventId}`,
-      value: valueParts.join(' | '),
-      forensicSignificance: significance,
-      severity,
-      raw: eventDataStr.substring(0, 512),
-    }));
+      if (newProc) findings.push(evtxFinding(record, source, 'New Process Name', newProc,
+        `PROCESS CREATION: "${newProc}" was executed. Investigate for anomalous execution.`, 'high'));
+      if (parentProc) findings.push(evtxFinding(record, source, 'Parent Process Name', parentProc,
+        `PROCESS CREATION: Parent process "${parentProc}" spawned the new process — check for parent-child anomalies.`, 'high'));
+      if (cmdLine) findings.push(evtxFinding(record, source, 'Command Line', cmdLine,
+        `PROCESS CREATION: Command-line arguments reveal execution intent. ${cmdLine.toLowerCase().includes('powershell') || cmdLine.toLowerCase().includes('-enc') ? 'Encoded PowerShell detected — possible obfuscated execution.' : ''}`, cmdLine.toLowerCase().includes('powershell') ? 'critical' : 'high'));
+      if (pid) findings.push(evtxFinding(record, source, 'Process ID (PID)', pid,
+        'PROCESS CREATION: PID identifies the specific process instance.', 'info'));
+      if (parentPid) findings.push(evtxFinding(record, source, 'Parent Process ID (Parent PID)', parentPid,
+        'PROCESS CREATION: Parent PID links to the spawning process for chain analysis.', 'info'));
+      if (subjectUser) findings.push(evtxFinding(record, source, 'Creator User', subjectUser,
+        'PROCESS CREATION: User account that created the process.', 'medium'));
+      continue;
+    }
+
+    // 4698 — Scheduled task
+    if (eventId === 4698) {
+      const taskName = safeStr(eventData, 'TaskName');
+      const taskContent = safeStr(eventData, 'TaskContent');
+      const subjectUser = safeStr(eventData, 'SubjectUserName');
+
+      if (taskName) findings.push(evtxFinding(record, source, 'Task Name', taskName,
+        `SCHEDULED TASK: "${taskName}" was created — common persistence mechanism. Examine task actions and triggers.`, 'critical'));
+      if (subjectUser) findings.push(evtxFinding(record, source, 'Task Creator', subjectUser,
+        `SCHEDULED TASK: User "${subjectUser}" created the task.`, 'medium'));
+      if (taskContent) {
+        const cmdMatch = taskContent.match(/<Command[^>]*>([^<]+)<\/Command>/i);
+        if (cmdMatch) findings.push(evtxFinding(record, source, 'Task Command', cmdMatch[1],
+          'SCHEDULED TASK: The command executed by the task.', 'critical'));
+      }
+      continue;
+    }
+
+    // 7045 — Service installation
+    if (eventId === 7045) {
+      const svcName = safeStr(eventData, 'ServiceName');
+      const imagePath = safeStr(eventData, 'ImagePath', 'ServiceFileName');
+      const accountName = safeStr(eventData, 'AccountName');
+      const startType = safeStr(eventData, 'StartType');
+      const svcType = safeStr(eventData, 'ServiceType');
+
+      if (svcName) findings.push(evtxFinding(record, source, 'Service Name', svcName,
+        `SERVICE INSTALLED: "${svcName}" was installed — common persistence mechanism.`, 'critical'));
+      if (imagePath) findings.push(evtxFinding(record, source, 'Service Image Path', imagePath,
+        `SERVICE INSTALLED: Binary/image path "${imagePath}" — verify legitimacy of the executable.`, 'critical'));
+      if (accountName) findings.push(evtxFinding(record, source, 'Service Account', accountName,
+        'SERVICE INSTALLED: The account under which the service runs.', 'medium'));
+      if (startType) findings.push(evtxFinding(record, source, 'Service Start Type', startType === '2' ? '2 (Auto)' : startType === '3' ? '3 (Manual)' : startType,
+        'SERVICE INSTALLED: Start type determines when the service launches.', 'medium'));
+      if (svcType) findings.push(evtxFinding(record, source, 'Service Type', svcType,
+        'SERVICE INSTALLED: Type of service kernel driver, file system, or Win32).', 'info'));
+      continue;
+    }
+
+    // 4720 — Account creation
+    if (eventId === 4720) {
+      const targetUser = safeStr(eventData, 'TargetUserName', 'SamAccountName');
+      const privileges = safeStr(eventData, 'PrivilegeList', 'Privileges');
+      const subjectUser = safeStr(eventData, 'SubjectUserName');
+
+      if (targetUser) findings.push(evtxFinding(record, source, 'Target Account Name', targetUser,
+        `ACCOUNT CREATED: New account "${targetUser}" created — check for unauthorized access or backdoor accounts.`, 'critical'));
+      if (privileges) findings.push(evtxFinding(record, source, 'Account Privileges', privileges,
+        `ACCOUNT CREATED: Account created with privileges: "${privileges}" — elevated privileges may indicate privilege escalation.`, 'high'));
+      if (subjectUser) findings.push(evtxFinding(record, source, 'Created By', subjectUser,
+        `ACCOUNT CREATED: User "${subjectUser}" created the new account.`, 'medium'));
+      continue;
+    }
+
+    // Sysmon events (1-30) — only if provider is Sysmon
+    const isSysmon = providerName.toLowerCase().includes('sysmon');
+    if (eventId >= 1 && eventId <= 30 && isSysmon) {
+      const image = safeStr(eventData, 'Image', 'NewProcessName');
+      const cmdLine = safeStr(eventData, 'CommandLine');
+      const srcIp = safeStr(eventData, 'IpAddress', 'SourceAddress');
+      const destIp = safeStr(eventData, 'DestinationIp', 'TargetAddress');
+      const user = safeStr(eventData, 'User', 'SubjectUserName');
+      const hashes = safeStr(eventData, 'Hashes');
+      const targetFn = safeStr(eventData, 'TargetFilename', 'TargetObject', 'PipeName', 'QueryName', 'QueryResults');
+
+      const significanceMap: Record<number, string> = {
+        1: 'PROCESS CREATE', 2: 'FILETIME CHANGE (timestomping)', 3: 'NETWORK CONNECT',
+        4: 'SERVICE STATE CHANGE', 5: 'PROCESS TERMINATED', 6: 'DRIVER LOADED',
+        7: 'IMAGE LOADED (DLL)', 8: 'REMOTE THREAD (injection)', 9: 'PROCESS ACCESS',
+        10: 'PROCESS ACCESS', 11: 'FILE CREATE', 12: 'REGISTRY CREATE/DELETE',
+        13: 'REGISTRY VALUE SET', 14: 'REGISTRY RENAME', 15: 'FILE STREAM HASH',
+        16: 'CONFIG CHANGE', 17: 'PIPE EVENT', 18: 'WMI EVENT', 19: 'DNS QUERY',
+        22: 'DNS QUERY', 23: 'FILE DELETE', 25: 'PROCESS TAMPERING',
+        26: 'FILE DELETE', 27: 'FILE BLOCK EXECUTABLE', 28: 'FILE BLOCK SHRED', 29: 'FILE BLOCK EXE',
+      };
+
+      const label = significanceMap[eventId] || `SYSMON ${eventId}`;
+      if (image) findings.push(evtxFinding(record, source, 'Image', image, `SYSMON ${label}: Image/process "${image}".`, 'high'));
+      if (cmdLine) findings.push(evtxFinding(record, source, 'CommandLine', cmdLine, `SYSMON ${label}: Command line: ${cmdLine.substring(0, 120)}`, cmdLine.toLowerCase().includes('powershell') || cmdLine.toLowerCase().includes('-enc') ? 'critical' : 'high'));
+      if (srcIp) findings.push(evtxFinding(record, source, 'Source IP', srcIp, `SYSMON ${label}: Source IP ${srcIp}.`, 'high'));
+      if (destIp) findings.push(evtxFinding(record, source, 'Destination IP', destIp, `SYSMON ${label}: Destination IP ${destIp}.`, 'high'));
+      if (user) findings.push(evtxFinding(record, source, 'User', user, `SYSMON ${label}: User "${user}".`, 'medium'));
+      if (targetFn) findings.push(evtxFinding(record, source, 'Target', targetFn, `SYSMON ${label}: Target: "${targetFn.substring(0, 120)}"`, 'medium'));
+      if (hashes) findings.push(evtxFinding(record, source, 'Hashes', hashes, `SYSMON ${label}: File hashes for threat intel correlation.`, 'info'));
+
+      if (!image && !cmdLine && !srcIp) {
+        findings.push(evtxFinding(record, source, `Event ID ${eventId}`,
+          `Provider: ${providerName} | Channel: ${channel} | Computer: ${computer}`,
+          `Sysmon event ID ${eventId} (${label}) recorded.`, 'medium'));
+      }
+      continue;
+    }
+
+    // Generic event for all others
+    {
+      const allData = Object.entries(eventData).map(([k, v]) => `${k}: ${v}`).join(' | ') || `Event ID ${eventId} from ${providerName}.`;
+      findings.push(evtxFinding(record, source, `Event ID ${eventId}`, allData,
+        `Windows Event Log: ${providerName} on ${computer}. Channel: ${channel}.`, 'info'));
+    }
   }
 
   return findings;
@@ -437,90 +533,85 @@ function generateEVTXFindings(data: EVTXData, source: string): ForensicFinding[]
 
 function generatePrefetchFindings(data: ReturnType<typeof parsePrefetch>, source: string): ForensicFinding[] {
   const findings: ForensicFinding[] = [];
+  const refTs = data.lastRunTime !== 'N/A' ? data.lastRunTime : new Date().toISOString();
 
   findings.push(finding({
-    id: safeRandomId(),
-    timestamp: data.lastRunTime !== 'N/A' ? data.lastRunTime : new Date().toISOString(),
-    artifactType: 'prefetch',
-    sourceFile: source,
-    extractedField: 'Executable Name',
-    value: data.executableName,
+    id: safeRandomId(), timestamp: refTs, artifactType: 'prefetch', sourceFile: source,
+    extractedField: 'Executable Name', value: data.executableName,
     forensicSignificance: `Prefetch file for "${data.executableName}" proves program execution on this system.`,
     severity: 'high',
   }));
 
   findings.push(finding({
-    id: safeRandomId(),
-    timestamp: data.lastRunTime !== 'N/A' ? data.lastRunTime : new Date().toISOString(),
-    artifactType: 'prefetch',
-    sourceFile: source,
-    extractedField: 'Run Count',
-    value: data.runCount.toString(),
+    id: safeRandomId(), timestamp: refTs, artifactType: 'prefetch', sourceFile: source,
+    extractedField: 'Run Count', value: data.runCount.toString(),
     forensicSignificance: `Program has been executed ${data.runCount} times — helps establish usage patterns.`,
     severity: 'medium',
   }));
 
-  findings.push(finding({
-    id: safeRandomId(),
-    timestamp: data.lastRunTime,
-    artifactType: 'prefetch',
-    sourceFile: source,
-    extractedField: 'Last Run Time',
-    value: data.lastRunTime,
-    forensicSignificance: 'Last execution timestamp — critical for timeline reconstruction.',
-    severity: 'high',
-  }));
+  for (let i = 0; i < data.runTimestamps.length; i++) {
+    findings.push(finding({
+      id: safeRandomId(), timestamp: data.runTimestamps[i], artifactType: 'prefetch', sourceFile: source,
+      extractedField: i === 0 ? 'Last Run Time' : `Run Time ${i + 1}`,
+      value: data.runTimestamps[i],
+      forensicSignificance: i === 0
+        ? 'Most recent execution timestamp — critical for timeline reconstruction.'
+        : `Execution timestamp #${i + 1} — used to establish execution pattern micro-timeline.`,
+      severity: i === 0 ? 'high' : 'medium',
+    }));
+  }
 
-  findings.push(finding({
-    id: safeRandomId(),
-    timestamp: data.creationTime,
-    artifactType: 'prefetch',
-    sourceFile: source,
-    extractedField: 'Creation Time',
-    value: data.creationTime,
-    forensicSignificance: 'When the prefetch file was created — earliest known execution.',
-    severity: 'medium',
-  }));
+  if (data.prefetchHash) {
+    findings.push(finding({
+      id: safeRandomId(), timestamp: refTs, artifactType: 'prefetch', sourceFile: source,
+      extractedField: 'Prefetch Hash', value: data.prefetchHash,
+      forensicSignificance: 'Prefecth hash uniquely identifies the execution path and arguments — can be used for threat intel lookups.',
+      severity: 'info',
+    }));
+  }
 
   if (data.volumeInformation.length > 0) {
     for (const vol of data.volumeInformation) {
       findings.push(finding({
-        id: safeRandomId(),
-        timestamp: data.lastRunTime !== 'N/A' ? data.lastRunTime : new Date().toISOString(),
-        artifactType: 'prefetch',
-        sourceFile: source,
-        extractedField: 'Volume Serial',
-        value: vol.serialNumber,
+        id: safeRandomId(), timestamp: refTs, artifactType: 'prefetch', sourceFile: source,
+        extractedField: 'Volume Serial', value: vol.serialNumber,
         forensicSignificance: `Volume serial ${vol.serialNumber} identifies the storage device. Path: ${vol.path}`,
         severity: 'medium',
       }));
     }
   }
 
-  findings.push(finding({
-    id: safeRandomId(),
-    timestamp: data.lastRunTime !== 'N/A' ? data.lastRunTime : new Date().toISOString(),
-    artifactType: 'prefetch',
-    sourceFile: source,
-    extractedField: 'Referenced Files Count',
-    value: data.referencedFiles.length.toString(),
-    forensicSignificance: `${data.referencedFiles.length} files referenced — indicates complexity of application and loaded dependencies.`,
-    severity: 'info',
-  }));
+  if (data.referencedFiles.length > 0) {
+    findings.push(finding({
+      id: safeRandomId(), timestamp: refTs, artifactType: 'prefetch', sourceFile: source,
+      extractedField: 'Referenced Files Count',
+      value: `${data.referencedFiles.filter(f => f.includes('\\') || f.includes('/')).length} path(s), ${data.referencedFiles.length} total entries`,
+      forensicSignificance: `${data.referencedFiles.length} files referenced — indicates complexity of application and loaded dependencies.`,
+      severity: 'info',
+    }));
+  }
 
   const suspiciousExts = ['.dll', '.exe', '.bat', '.cmd', '.ps1', '.vbs', '.js', '.hta'];
   for (const file of data.referencedFiles.slice(0, 200)) {
+    if (!file.includes('\\') && !file.includes('/')) continue;
     const ext = file.toLowerCase().split('.').pop();
     if (ext && suspiciousExts.some((se) => file.toLowerCase().endsWith(se)) && !file.toLowerCase().includes(data.executableName.toLowerCase())) {
       findings.push(finding({
-        id: safeRandomId(),
-        timestamp: data.lastRunTime !== 'N/A' ? data.lastRunTime : new Date().toISOString(),
-        artifactType: 'prefetch',
-        sourceFile: source,
-        extractedField: 'Referenced File',
-        value: file,
+        id: safeRandomId(), timestamp: refTs, artifactType: 'prefetch', sourceFile: source,
+        extractedField: 'Referenced File', value: file,
         forensicSignificance: `Referenced executable/DLL loaded by ${data.executableName} — investigate for supply chain compromise.`,
         severity: 'medium',
+      }));
+    }
+  }
+  for (const file of data.referencedFiles.slice(0, 100)) {
+    if (file.includes('\\') || file.includes('/')) continue;
+    if (suspiciousExts.some((se) => file.toLowerCase().endsWith(se))) {
+      findings.push(finding({
+        id: safeRandomId(), timestamp: refTs, artifactType: 'prefetch', sourceFile: source,
+        extractedField: 'Referenced File (MFT Ref)', value: file,
+        forensicSignificance: `Referenced resource tracked by MFT reference — no path available in this prefetch version.`,
+        severity: 'info',
       }));
     }
   }

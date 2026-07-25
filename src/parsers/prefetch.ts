@@ -83,7 +83,7 @@ export function parsePrefetch(buffer: ArrayBuffer): PrefetchData {
   let parseBuffer = buffer;
   if (isMAMCompressed(buffer)) {
     const decompressed = decompressMAM(new Uint8Array(buffer));
-    if (decompressed.length > buffer.byteLength) {
+    if (decompressed.length > 0 && decompressed.length !== buffer.byteLength - 8) {
       parseBuffer = decompressed.buffer.slice(0, decompressed.length) as ArrayBuffer;
     }
   }
@@ -98,6 +98,8 @@ export function parsePrefetch(buffer: ArrayBuffer): PrefetchData {
     mftFileReference: 0,
     referencedFiles: [],
     volumeInformation: [],
+    runTimestamps: [],
+    prefetchHash: '',
   };
 
   if (parseBuffer.byteLength < 84) {
@@ -140,23 +142,26 @@ export function parsePrefetch(buffer: ArrayBuffer): PrefetchData {
       runCountOffset = 136;
     }
 
-    // Read last run time (most recent of available slots)
-    const lastRunTime = readUint64LE(view, lastRunTimeOffset);
-    result.lastRunTime = fileTimeToDate(lastRunTime);
+    // Read up to 8 run timestamps
+    for (let i = 0; i < 8; i++) {
+      try {
+        const off = lastRunTimeOffset + i * 8;
+        if (off + 8 > view.byteLength) break;
+        const ts = readUint64LE(view, off);
+        if (ts === 0n) continue;
+        const d = fileTimeToDate(ts);
+        if (d !== 'N/A') result.runTimestamps.push(d);
+      } catch { break; }
+    }
+    if (result.runTimestamps.length > 0) result.lastRunTime = result.runTimestamps[0];
+    if (version >= 26 && result.runTimestamps.length > 1) {
+      result.creationTime = result.runTimestamps[result.runTimestamps.length - 1];
+    }
 
-    // For v26+, also read creation time from the second timestamp slot
-    if (version >= 26 && lastRunTimeOffset + 16 <= view.byteLength) {
-      const createTime = readUint64LE(view, lastRunTimeOffset + 8);
-      result.creationTime = fileTimeToDate(createTime);
-      // Read older timestamps for reference
-      for (let i = 2; i < 8; i++) {
-        try {
-          const rt = readUint64LE(view, lastRunTimeOffset + i * 8);
-          if (rt > 0n && result.lastRunTime === 'N/A') {
-            result.lastRunTime = fileTimeToDate(rt);
-          }
-        } catch { break; }
-      }
+    // Prefetch hash at offset 76
+    if (view.byteLength >= 80) {
+      const hash = readUint32LE(view, 76);
+      result.prefetchHash = '0x' + hash.toString(16).toUpperCase().padStart(8, '0');
     }
 
     // Run count
@@ -164,18 +169,35 @@ export function parsePrefetch(buffer: ArrayBuffer): PrefetchData {
       result.runCount = readUint32LE(view, runCountOffset);
     }
 
-    // Parse referenced files from Section B (filenames strings)
-    if (filenamesOffset > 0 && filenamesCount > 0 && filenamesOffset < parseBuffer.byteLength) {
-      let pos = filenamesOffset;
-      for (let i = 0; i < Math.min(filenamesCount, 5000); i++) {
-        if (pos + 4 > parseBuffer.byteLength) break;
-        const strLen = readUint16LE(view, pos);
-        if (strLen === 0 || strLen > 600) break;
-        const strBytes = strLen * 2;
-        if (pos + 2 + strBytes > parseBuffer.byteLength) break;
-        const str = readUTF16LE(view, pos + 2, strBytes);
-        if (str) result.referencedFiles.push(str);
-        pos += strBytes;
+    // Parse file references
+    if (fileRefOffset > 0 && fileRefCount > 0 && fileRefOffset < parseBuffer.byteLength) {
+      if (version >= 30) {
+        // v30+: Section A contains 32-byte file reference entries (MFT refs, no path strings)
+        const entrySize = 32;
+        for (let i = 0; i < Math.min(fileRefCount, 5000); i++) {
+          const eOff = fileRefOffset + i * entrySize;
+          if (eOff + entrySize > parseBuffer.byteLength) break;
+          const fileRecNum = readUint32LE(view, eOff);
+          const seqNum = readUint32LE(view, eOff + 4);
+          if (fileRecNum === 0) continue;
+          result.referencedFiles.push(`MFT:${fileRecNum}:${seqNum}`);
+        }
+      } else {
+        // v23/v26: Section B contains length-prefixed UTF-16LE filename strings
+        const nameCount = Math.min(filenamesCount, fileRefCount, 5000);
+        if (filenamesOffset > 0 && nameCount > 0 && filenamesOffset < parseBuffer.byteLength) {
+          let pos = filenamesOffset;
+          for (let i = 0; i < nameCount; i++) {
+            if (pos + 4 > parseBuffer.byteLength) break;
+            const strLen = readUint16LE(view, pos);
+            if (strLen === 0 || strLen > 600) break;
+            const strBytes = strLen * 2;
+            if (pos + 2 + strBytes > parseBuffer.byteLength) break;
+            const str = readUTF16LE(view, pos + 2, strBytes);
+            if (str) result.referencedFiles.push(str);
+            pos += 2 + strBytes;
+          }
+        }
       }
     }
 

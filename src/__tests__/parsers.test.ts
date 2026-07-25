@@ -380,17 +380,18 @@ describe('Registry Parser', () => {
     v.setUint32(4096, 0x6E696268, true);
     v.setUint32(4100, size - 4096, true);
     const c = 4128;
-    v.setInt32(c, -(66 + 4), true);     // cellSize (negative = allocated)
+    v.setInt32(c, -(76 + 4), true);     // cellSize (negative = allocated)
     const d = c + 4; // cellDataOffset = 4132
     v.setUint16(d, 0x6B6E, true);       // nk signature = 0x6B6E
     v.setUint16(d + 2, 0, true);        // flags
     for (let i = 0; i < 8; i++) v.setUint8(d + 4 + i, KNOWN_FT_BYTES[i]); // lastWrite
-    v.setUint32(d + 18, 0, true);       // subKeyCount = 0
-    v.setUint16(d + 62, 4, true);       // keyNameLength = 4
-    v.setUint8(d + 66, 0x52);           // 'R'
-    v.setUint8(d + 67, 0x6F);           // 'o'
-    v.setUint8(d + 68, 0x6F);           // 'o'
-    v.setUint8(d + 69, 0x74);           // 't'
+    v.setUint32(d + 20, 0, true);       // subKeyCount = 0
+    v.setUint32(d + 36, 0, true);       // valueCount = 0
+    v.setUint16(d + 72, 4, true);       // keyNameLength = 4
+    v.setUint8(d + 76, 0x52);           // 'R'
+    v.setUint8(d + 77, 0x6F);           // 'o'
+    v.setUint8(d + 78, 0x6F);           // 'o'
+    v.setUint8(d + 79, 0x74);           // 't'
 
     const result = parseRegistry(buf);
     expect(result.keys.length).toBe(1);
@@ -443,33 +444,32 @@ describe('Prefetch Parser', () => {
     v.setUint32(88, referencedFiles.length, true); // SectionACount
     v.setUint32(92, 256, true);                  // SectionBOffset (filenames strings)
     v.setUint32(96, referencedFiles.length, true); // SectionBCount
-    v.setUint32(100, 200, true);                 // SectionCOffset (volumes)
+    v.setUint32(100, 300, true);                 // SectionCOffset (volumes)
     v.setUint32(104, 80, true);                  // SectionCLength
 
     // Timestamps and run count at version-dependent offsets:
     // v17/v23: LastExecTime at +120, RunCount at +136
-    // v26+:    LastExecTime at +120, 8 timestamp slots, RunCount at +208
-    if (version >= 26) {
-      // LastExecTime at +120
-      v.setUint32(120, Number(lastRunFt & 0xFFFFFFFFn), true);
-      v.setUint32(124, Number(lastRunFt >> 32n), true);
-      // CreationTime at +128 (second slot)
-      v.setUint32(128, Number(creationFt & 0xFFFFFFFFn), true);
-      v.setUint32(132, Number(creationFt >> 32n), true);
-      // RunCount at +208
+    // v26:     LastExecTime at +120, 8 timestamp slots, RunCount at +208
+    // v30+:    LastExecTime at +120, 8 timestamp slots, RunCount at +216
+    v.setUint32(120, Number(lastRunFt & 0xFFFFFFFFn), true);
+    v.setUint32(124, Number(lastRunFt >> 32n), true);
+    // CreationTime at +128 (second slot)
+    v.setUint32(128, Number(creationFt & 0xFFFFFFFFn), true);
+    v.setUint32(132, Number(creationFt >> 32n), true);
+    if (version >= 30) {
+      v.setUint32(216, runCount, true);
+    } else if (version >= 26) {
       v.setUint32(208, runCount, true);
     } else {
-      // LastExecTime at +120
-      v.setUint32(120, Number(lastRunFt & 0xFFFFFFFFn), true);
-      v.setUint32(124, Number(lastRunFt >> 32n), true);
-      // RunCount at +136
       v.setUint32(136, runCount, true);
     }
 
-    // Volume info at absolute offset 200
-    v.setUint16(200, 20, true);  // deviceNameOffset
-    v.setUint16(202, 20, true);  // deviceNameLength
-    v.setUint32(208, 0xABCD1234, true); // serial
+    // Volume info at absolute offset 300 (avoids collision with runCount for v26 at +208)
+    v.setUint16(300, 20, true);  // deviceNameOffset
+    v.setUint16(302, 20, true);  // deviceNameLength
+    v.setUint32(308, 0xABCD1234, true); // serial
+
+    // Filename strings at absolute offset 256
 
     // Filename strings at absolute offset 256
     let pos = 256;
@@ -512,10 +512,12 @@ describe('Prefetch Parser', () => {
     expect(result.creationTime).toMatch(/2024/);
   });
 
-  it('parses referenced files', () => {
+  it('parses referenced files (all entries)', () => {
     const files = ['\\WINDOWS\\SYSTEM32\\CMD.EXE', '\\WINDOWS\\SYSTEM32\\KERNEL32.DLL'];
     const result = parsePrefetch(buildPrefetch({ referencedFiles: files }));
-    expect(result.referencedFiles.length).toBeGreaterThanOrEqual(1);
+    expect(result.referencedFiles).toHaveLength(2);
+    expect(result.referencedFiles[0]).toBe('\\WINDOWS\\SYSTEM32\\CMD.EXE');
+    expect(result.referencedFiles[1]).toBe('\\WINDOWS\\SYSTEM32\\KERNEL32.DLL');
   });
 
   it('parses volume serial number', () => {
@@ -534,6 +536,37 @@ describe('Prefetch Parser', () => {
   it('handles zero run count', () => {
     const result = parsePrefetch(buildPrefetch({ runCount: 0 }));
     expect(result.runCount).toBe(0);
+  });
+
+  it('parses run count for v30', () => {
+    const result = parsePrefetch(buildPrefetch({ version: 30, runCount: 77 }));
+    expect(result.runCount).toBe(77);
+  });
+
+  it('parses volume info with device path', () => {
+    const buf = new ArrayBuffer(4096);
+    const v = new DataView(buf);
+    // Build a minimal v23 prefetch with volume info at offset 300
+    v.setUint32(0, 23, true);
+    v.setUint8(4, 0x53); v.setUint8(5, 0x43); v.setUint8(6, 0x43); v.setUint8(7, 0x41);
+    v.setUint16(16, 0x43, true); // 'C'
+    v.setUint32(84, 400, true);   // SectionAOffset
+    v.setUint32(92, 256, true);   // SectionBOffset
+    v.setUint32(96, 0, true);     // SectionBCount
+    v.setUint32(100, 300, true);  // SectionCOffset = 300
+    v.setUint32(104, 80, true);   // SectionCLength
+    v.setUint32(136, 5, true);    // RunCount at +136
+    // Volume entry at +300
+    v.setUint16(300, 20, true);   // deviceNameOffset = 20 → name at +320
+    v.setUint16(302, 10, true);   // deviceNameLength = 10 bytes
+    v.setUint32(308, 0xDEADBEEF, true); // serial
+    v.setUint16(320, 0x44, true); // 'D'
+    v.setUint16(322, 0x3A, true); // ':'
+    v.setUint16(324, 0x5C, true); // '\'
+    v.setUint16(326, 0, true);    // null terminator
+    const result = parsePrefetch(buf);
+    expect(result.volumeInformation.length).toBeGreaterThanOrEqual(1);
+    expect(result.volumeInformation[0].serialNumber).toBe('DEAD-BEEF');
   });
 });
 

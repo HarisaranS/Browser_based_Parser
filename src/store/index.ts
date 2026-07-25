@@ -87,7 +87,7 @@ export const useForensicStore = create<ForensicState>((set) => ({
 
   addNoteToRecord: (findingId, note) => set((s) => ({
     records: s.records.map((r) =>
-      r.id === findingId ? { ...r, notes: [...r.notes, note] } : r
+      r.id === findingId && r.notes.length < 100 ? { ...r, notes: [...r.notes, note] } : r
     ),
   })),
   addMitreTagToRecord: (findingId, code, name, confidence) => set((s) => ({
@@ -113,7 +113,7 @@ export const useForensicStore = create<ForensicState>((set) => ({
   setExpandedRecordId: (id) => set((s) => ({ expandedRecordId: s.expandedRecordId === id ? null : id })),
 
   notes: [],
-  addNote: (n) => set((s) => ({ notes: [...s.notes, n] })),
+  addNote: (n) => set((s) => ({ notes: s.notes.length < 200 ? [...s.notes, n] : s.notes })),
   deleteNote: (id) => set((s) => ({ notes: s.notes.filter((n) => n.id !== id) })),
 
   totalBytesIngested: 0,

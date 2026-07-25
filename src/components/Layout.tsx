@@ -1,4 +1,4 @@
-import { Shield, LayoutDashboard, Upload, Clock, Table2, Network, Download, AlertTriangle } from 'lucide-react';
+import { Shield, LayoutDashboard, Upload, Clock, Table2, Network, Download } from 'lucide-react';
 import { useForensicStore } from '../store';
 import { BlackPearlLogo } from './BlackPearlLogo';
 import type { Page } from '../types';

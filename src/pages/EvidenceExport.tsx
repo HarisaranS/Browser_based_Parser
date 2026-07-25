@@ -3,7 +3,7 @@ import { Download, FileJson, FileText, Printer, Shield } from 'lucide-react';
 import { useForensicStore } from '../store';
 
 export function EvidenceExport() {
-  const { records, files, caseMetadata, notes } = useForensicStore();
+  const { records, files, caseMetadata } = useForensicStore();
   const [exportStatus, setExportStatus] = useState('');
 
   const criticalCount = records.filter((r) => r.severity === 'critical').length;
@@ -92,12 +92,16 @@ export function EvidenceExport() {
     setTimeout(() => setExportStatus(''), 2000);
   };
 
-  const handlePrint = () => {
-    const w = window.open('', '_blank');
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+}
+
+const handlePrint = () => {
+    const w = window.open('', '_blank', 'noopener');
     if (!w) return;
 
     w.document.write(`<!DOCTYPE html>
-<html><head><title>${caseMetadata.caseName} - Evidence Report</title>
+<html><head><title>${escapeHtml(caseMetadata.caseName)} - Evidence Report</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body { font-family: 'Segoe UI', sans-serif; color: #1a1a1a; padding: 40px; max-width: 900px; margin: 0 auto; }
@@ -118,32 +122,32 @@ export function EvidenceExport() {
   .footer { margin-top: 32px; padding-top: 8px; border-top: 1px solid #ddd; font-size: 11px; color: #888; }
   @media print { body { padding: 20px; } }
 </style></head><body>
-<h1>${caseMetadata.caseName}</h1>
+<h1>${escapeHtml(caseMetadata.caseName)}</h1>
 <div class="meta">
-  <strong>Case ID:</strong> ${caseMetadata.caseId} &nbsp;&middot;&nbsp;
-  <strong>Examiner:</strong> ${caseMetadata.examinerName || 'Not assigned'} &nbsp;&middot;&nbsp;
-  <strong>Generated:</strong> ${new Date().toLocaleString()}
+  <strong>Case ID:</strong> ${escapeHtml(caseMetadata.caseId)} &nbsp;&middot;&nbsp;
+  <strong>Examiner:</strong> ${escapeHtml(caseMetadata.examinerName || 'Not assigned')} &nbsp;&middot;&nbsp;
+  <strong>Generated:</strong> ${escapeHtml(new Date().toLocaleString())}
 </div>
-<p class="meta">${caseMetadata.description}</p>
+<p class="meta">${escapeHtml(caseMetadata.description)}</p>
 
 <h2>Source Files (${files.length})</h2>
 <table>
 <tr><th>File</th><th>Type</th><th>Size</th><th>SHA-256</th></tr>
-${files.map((f) => `<tr><td>${f.name}</td><td>${f.detectedType}</td><td>${(f.size / 1024).toFixed(1)}KB</td><td style="font-family:monospace;font-size:10px;">${f.sha256 || 'N/A'}</td></tr>`).join('\n')}
+${files.map((f) => `<tr><td>${escapeHtml(f.name)}</td><td>${escapeHtml(f.detectedType)}</td><td>${(f.size / 1024).toFixed(1)}KB</td><td style="font-family:monospace;font-size:10px;">${escapeHtml(f.sha256 || 'N/A')}</td></tr>`).join('\n')}
 </table>
 
 <h2>Findings (${records.length})</h2>
 <table>
 <tr><th>Time</th><th>Type</th><th>Field</th><th>Value</th><th>Severity</th><th>MITRE</th></tr>
 ${records.map((r) => `<tr>
-  <td style="white-space:nowrap">${r.timestamp}</td>
-  <td>${r.artifactType}</td>
-  <td>${r.extractedField}</td>
-  <td style="max-width:300px;word-break:break-all;font-family:monospace;font-size:11px;">${r.value}</td>
+  <td style="white-space:nowrap">${escapeHtml(r.timestamp)}</td>
+  <td>${escapeHtml(r.artifactType)}</td>
+  <td>${escapeHtml(r.extractedField)}</td>
+  <td style="max-width:300px;word-break:break-all;font-family:monospace;font-size:11px;">${escapeHtml(r.value)}</td>
   <td class="severity-${r.severity}">${r.severity.toUpperCase()}</td>
-  <td style="font-family:monospace;font-size:10px;">${r.mitreTags.map((t) => t.code).join(', ')}</td>
+  <td style="font-family:monospace;font-size:10px;">${escapeHtml(r.mitreTags.map((t) => t.code).join(', '))}</td>
 </tr>
-${r.notes.length > 0 ? `<tr><td colspan="6"><div class="note"><strong>Analyst Note:</strong> ${r.notes.join('; ')}</div></td></tr>` : ''}`).join('\n')}
+${r.notes.length > 0 ? `<tr><td colspan="6"><div class="note"><strong>Analyst Note:</strong> ${escapeHtml(r.notes.join('; '))}</div></td></tr>` : ''}`).join('\n')}
 </table>
 
 <div class="footer">

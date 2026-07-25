@@ -37,7 +37,14 @@ function levelName(raw: string | number): string {
 }
 
 export function parseEVTXWasm(jsonStr: string): EVTXData {
-  const rawRecords = JSON.parse(jsonStr) as unknown[];
+  let rawRecords: unknown[];
+  try {
+    const parsed = JSON.parse(jsonStr);
+    if (!Array.isArray(parsed)) return { records: [] };
+    rawRecords = parsed;
+  } catch {
+    return { records: [] };
+  }
   const records: EVTXRecord[] = [];
 
   for (const raw of rawRecords) {
@@ -54,7 +61,7 @@ export function parseEVTXWasm(jsonStr: string): EVTXData {
     if (!timestamp) timestamp = extractString(sys, 'TimeCreated.SystemTime', 'TimeCreated.#text');
     if (!timestamp || timestamp === 'N/A') timestamp = 'N/A';
 
-    const provider = extractString(sys, 'Provider.Name', 'Provider.#text');
+    const provider = extractString(sys, 'Provider.Name', 'Provider.#text', 'Provider.#attributes.Name', 'Provider');
     const rawEventId = extractNumber(sys, 'EventID.#text', 'EventID');
     const channel = extractString(sys, 'Channel');
     const computer = extractString(sys, 'Computer');
@@ -77,6 +84,29 @@ export function parseEVTXWasm(jsonStr: string): EVTXData {
       }
     }
 
+    const eventDataKeys = Object.keys(rawData);
+    const providerName = provider || 'Unknown';
+    const isSysmon = providerName.toLowerCase().includes('sysmon');
+    let message = '';
+    if (rawEventId === 4624 || rawEventId === 4625) {
+      const target = rawData['TargetUserName'] || '';
+      const ip = rawData['IpAddress'] || '';
+      message = `${rawEventId === 4624 ? 'Successful' : 'Failed'} logon${target ? ` for ${target}` : ''}${ip ? ` from ${ip}` : ''}`;
+    } else if (rawEventId === 4688) {
+      message = `Process created: ${rawData['NewProcessName'] || rawData['ProcessName'] || 'Unknown'}`;
+    } else if (rawEventId === 4698) {
+      message = `Scheduled task created: ${rawData['TaskName'] || 'Unknown'}`;
+    } else if (rawEventId === 7045) {
+      message = `Service installed: ${rawData['ServiceName'] || 'Unknown'}`;
+    } else if (rawEventId === 4720) {
+      message = `Account created: ${rawData['TargetUserName'] || 'Unknown'}`;
+    } else if (rawEventId >= 1 && rawEventId <= 30 && isSysmon) {
+      message = `Sysmon event ${rawEventId}: ${rawData['Image'] || rawData['TargetFilename'] || ''}`;
+    } else {
+      const firstVal = eventDataKeys.length > 0 ? `${eventDataKeys[0]}=${rawData[eventDataKeys[0]]}` : '';
+      message = `Event ${rawEventId}${providerName !== 'Unknown' ? ` [${providerName}]` : ''}: ${firstVal}`;
+    }
+
     records.push({
       eventId: rawEventId || 0,
       timestamp,
@@ -86,7 +116,7 @@ export function parseEVTXWasm(jsonStr: string): EVTXData {
       eventRecordId,
       level: levelName(rawLevel),
       eventData: rawData,
-      message: '',
+      message,
     });
   }
 

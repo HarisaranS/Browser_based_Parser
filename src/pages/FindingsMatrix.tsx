@@ -1,7 +1,7 @@
-import { useMemo } from 'react';
-import { Search, ArrowUpDown, ChevronDown, ChevronUp, StickyNote, Tag } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Search, ArrowUpDown, ChevronDown, ChevronUp, StickyNote, Tag, X } from 'lucide-react';
 import { useForensicStore } from '../store';
-import type { ArtifactType, Severity, ForensicFinding } from '../types';
+import type { ArtifactType, Severity } from '../types';
 
 const TYPE_BG: Record<string, string> = {
   lnk: 'bg-sky-500/10 text-sky-400',
@@ -36,13 +36,6 @@ const SEVERITIES: { value: Severity | 'all'; label: string }[] = [
   { value: 'medium', label: 'Medium' },
   { value: 'low', label: 'Low' },
   { value: 'info', label: 'Info' },
-];
-
-const SORT_FIELDS = [
-  { value: 'timestamp' as const, label: 'Time' },
-  { value: 'severity' as const, label: 'Severity' },
-  { value: 'artifactType' as const, label: 'Type' },
-  { value: 'extractedField' as const, label: 'Field' },
 ];
 
 const SEV_ORDER: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
@@ -104,6 +97,23 @@ export function FindingsMatrix() {
 
     return result;
   }, [records, searchQuery, filterType, filterSeverity, highlightedEntity, sortField, sortDir]);
+
+  const [noteInput, setNoteInput] = useState('');
+  const [mitreInput, setMitreInput] = useState('');
+
+  const handleAddNote = (findingId: string) => {
+    if (!noteInput.trim()) return;
+    addNoteToRecord(findingId, noteInput.trim());
+    setNoteInput('');
+  };
+
+  const handleAddTag = (findingId: string) => {
+    if (!mitreInput.trim()) return;
+    const code = mitreInput.trim().toUpperCase();
+    if (!/^T\d{4}(\.\d{3})?$/.test(code)) { setMitreInput(''); return; }
+    addMitreTagToRecord(findingId, code, code, 0.8);
+    setMitreInput('');
+  };
 
   const SortIcon = ({ field }: { field: string }) => {
     if (sortField !== field) return <ArrowUpDown className="w-3 h-3 text-[#6B7280]" />;
@@ -179,9 +189,9 @@ export function FindingsMatrix() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((r) => {
+              {filtered.flatMap((r) => {
                 const expanded = expandedRecordId === r.id;
-                return (
+                const rows = [
                   <tr key={r.id} className={`border-t border-[#2A2E38] transition-colors cursor-pointer ${expanded ? 'bg-[#1C1F26]' : 'hover:bg-[#1C1F26]'}`} onClick={() => setExpandedRecordId(r.id)}>
                     <td className="px-4 py-2.5 font-mono text-xs text-[#9CA3AF] whitespace-nowrap">
                       {(() => { try { return new Date(r.timestamp).toLocaleString('en-US', { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); } catch { return r.timestamp; } })()}
@@ -230,8 +240,52 @@ export function FindingsMatrix() {
                     <td className="px-4 py-2.5">
                       {r.notes.length > 0 && <StickyNote className="w-3 h-3 text-amber-500" />}
                     </td>
-                  </tr>
-                );
+                  </tr>,
+                ];
+                if (expanded) {
+                  rows.push(
+                    <tr key={`${r.id}-detail`} className="bg-[#111318]">
+                      <td colSpan={9} className="px-6 py-4">
+                        <div className="space-y-3">
+                          <div className="text-xs text-[#9CA3AF] leading-relaxed">{r.forensicSignificance}</div>
+                          {r.notes.length > 0 && (
+                            <div>
+                              <span className="text-[10px] text-[#6B7280] uppercase font-medium block mb-1">Analyst Notes</span>
+                              <div className="space-y-1">
+                                {r.notes.map((n, i) => (
+                                  <div key={i} className="text-xs text-[#E0E2E6] bg-[#1C1F26] px-2.5 py-1.5 rounded border border-[#2A2E38]">{n}</div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <input
+                              value={mitreInput}
+                              onChange={(e) => setMitreInput(e.target.value)}
+                              onKeyDown={(e) => { if (e.key === 'Enter') handleAddTag(r.id); }}
+                              placeholder="T1234"
+                              className="w-24 bg-[#15171C] border border-[#2A2E38] text-[#F0F2F5] text-xs rounded px-2 py-1.5 focus:border-[#00E676] outline-none"
+                            />
+                            <button onClick={(e) => { e.stopPropagation(); handleAddTag(r.id); }} className="px-2.5 py-1.5 bg-[#232730] border border-[#2A2E38] text-[#9CA3AF] text-xs rounded hover:bg-[#2A2E38] transition-colors flex items-center gap-1">
+                              <Tag className="w-3 h-3" /> Tag
+                            </button>
+                            <input
+                              value={noteInput}
+                              onChange={(e) => setNoteInput(e.target.value)}
+                              onKeyDown={(e) => { if (e.key === 'Enter') handleAddNote(r.id); }}
+                              placeholder="Add analyst note..."
+                              className="flex-1 min-w-[160px] bg-[#15171C] border border-[#2A2E38] text-[#F0F2F5] text-xs rounded px-2 py-1.5 focus:border-[#00E676] outline-none"
+                            />
+                            <button onClick={(e) => { e.stopPropagation(); handleAddNote(r.id); }} className="px-2.5 py-1.5 bg-[#232730] border border-[#2A2E38] text-[#9CA3AF] text-xs rounded hover:bg-[#2A2E38] transition-colors">
+                              Note
+                            </button>
+                          </div>
+                        </div>
+                      </td>
+                    </tr>,
+                  );
+                }
+                return rows;
               })}
             </tbody>
           </table>

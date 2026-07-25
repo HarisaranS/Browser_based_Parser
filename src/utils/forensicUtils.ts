@@ -63,7 +63,7 @@ const MITRE_HEURISTICS: MitreHeuristic[] = [
 export function applyMitreHeuristics(records: ForensicFinding[]): ForensicFinding[] {
   return records.map((record) => {
     const tags: MitreTag[] = [...record.mitreTags];
-    const searchText = `${record.extractedField} ${record.value} ${record.forensicSignificance} ${record.raw || ''}`;
+    const searchText = `${record.extractedField} ${record.value} ${record.forensicSignificance} ${(record.raw || '').substring(0, 2000)}`;
 
     for (const h of MITRE_HEURISTICS) {
       if (h.pattern.test(searchText)) {

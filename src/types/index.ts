@@ -117,6 +117,8 @@ export interface PrefetchData {
   mftFileReference: number;
   referencedFiles: string[];
   volumeInformation: { serialNumber: string; path: string }[];
+  runTimestamps: string[];
+  prefetchHash: string;
 }
 
 export interface ForensicNote {

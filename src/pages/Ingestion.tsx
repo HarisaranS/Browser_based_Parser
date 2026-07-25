@@ -5,6 +5,10 @@ import { calculateSHA256, calculateShannonEntropy, readMagicBytes } from '../uti
 import { detectFileType } from '../parsers';
 import type { IngestedFile, ArtifactType, ForensicFinding } from '../types';
 
+const MAX_FILE_SIZE = 256 * 1024 * 1024;
+const MAX_TOTAL_SIZE = 512 * 1024 * 1024;
+const WORKER_TIMEOUT_MS = 300_000;
+
 function safeId(): string {
   try { return crypto.randomUUID(); } catch { return Math.random().toString(36).slice(2); }
 }
@@ -16,6 +20,13 @@ export function Ingestion() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const processFile = useCallback(async (file: File) => {
+    if (file.size > MAX_FILE_SIZE) {
+      throw new Error(`File too large: ${(file.size / 1048576).toFixed(1)}MB exceeds 50MB limit`);
+    }
+    if (store.totalBytesIngested + file.size > MAX_TOTAL_SIZE) {
+      throw new Error(`Total ingestion would exceed 100MB limit (${((store.totalBytesIngested + file.size) / 1048576).toFixed(1)}MB)`);
+    }
+
     const fileId = safeId();
     const arrayBuffer = await file.arrayBuffer();
 
@@ -47,12 +58,17 @@ export function Ingestion() {
 
       const findings: ForensicFinding[] = await new Promise((resolve, reject) => {
         const worker = new Worker(new URL('../workers/parserWorker.ts', import.meta.url), { type: 'module' });
+        const timeoutId = setTimeout(() => {
+          worker.terminate();
+          reject(new Error(`Parsing timed out after ${WORKER_TIMEOUT_MS / 1000}s`));
+        }, WORKER_TIMEOUT_MS);
         worker.onmessage = (e: MessageEvent<{ ok: boolean; findings?: ForensicFinding[]; error?: string }>) => {
+          clearTimeout(timeoutId);
           if (e.data.ok) resolve(e.data.findings!);
           else reject(new Error(e.data.error));
           worker.terminate();
         };
-        worker.onerror = (err) => { reject(new Error(err.message)); worker.terminate(); };
+        worker.onerror = (err) => { clearTimeout(timeoutId); reject(new Error(err.message)); worker.terminate(); };
         worker.postMessage({ buffer: arrayBuffer, fileType: detectedType, fileName: file.name }, [arrayBuffer]);
       });
 

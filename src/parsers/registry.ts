@@ -22,6 +22,8 @@ const MAX_RECURSION_DEPTH = 32;
 const MAX_KEYS = 5000;
 const MAX_VALUES_PER_KEY = 500;
 const MAX_SUBKEYS = 2000;
+const MAX_VALUE_DATA_LENGTH = 1048576;
+const MAX_VALUE_DATA_DISPLAY = 256;
 
 function readUint16LE(view: DataView, offset: number): number {
   return view.getUint16(offset, true);
@@ -64,6 +66,17 @@ function readUTF16LE(view: DataView, offset: number, byteLength: number): string
   return chars.join('');
 }
 
+function readRegistryValueName(view: DataView, offset: number, byteLength: number): string {
+  if (byteLength <= 0 || offset + byteLength > view.byteLength) return '';
+  const limit = Math.min(byteLength, 512);
+  for (let i = 1; i < limit; i += 2) {
+    if (view.getUint8(offset + i) !== 0) {
+      return readASCIIZ(view, offset, byteLength);
+    }
+  }
+  return readUTF16LE(view, offset, byteLength);
+}
+
 function readASCIIZ(view: DataView, offset: number, maxLen: number): string {
   const chars = [];
   const safeMaxLen = Math.min(maxLen, 512);
@@ -102,7 +115,7 @@ export function parseRegistry(buffer: ArrayBuffer): RegistryData {
   function parseCellLocal(cellOffset: number, pathPrefix: string, depth: number): void {
     if (depth > MAX_RECURSION_DEPTH) return;
     if (keys.length >= MAX_KEYS) return;
-    if (cellOffset < FIRST_HBIN || cellOffset + 4 + 66 > view.byteLength) return;
+    if (cellOffset < FIRST_HBIN || cellOffset + 4 + 76 > view.byteLength) return;
 
     const cellSizeRaw = readInt32LE(view, cellOffset);
     if (cellSizeRaw >= 0) return; // free cell
@@ -112,37 +125,38 @@ export function parseRegistry(buffer: ArrayBuffer): RegistryData {
     //   +0:  Signature "nk" (2 bytes)
     //   +2:  Flags (2 bytes)
     //   +4:  LastWrite (8 bytes, FILETIME)
-    //   +12: Access bits (2 bytes)
-    //   +14: Parent (4 bytes, cell index)
-    //   +18: Number of subkeys (4 bytes)
-    //   +22: Number of volatile subkeys (4 bytes)
-    //   +26: Subkey list (4 bytes, cell index from hive bin start 4096)
-    //   +30: Number of values (4 bytes)
-    //   +34: Value list (4 bytes, cell index from hive bin start 4096)
-    //   +38: Security key (4 bytes, cell index)
-    //   +42: Class name (4 bytes, cell index)
-    //   +46: Max subkey name length (2 bytes)
-    //   +48: Max subkey class name length (2 bytes)
-    //   +50: Max value name length (4 bytes)
-    //   +54: Max value data length (4 bytes)
-    //   +58: Workvar (4 bytes)
-    //   +62: Key name length (2 bytes)
-    //   +64: Class name length (2 bytes)
-    //   +66: Key name (variable, ASCII or UTF-16)
+    //   +12: Access bits (4 bytes)
+    //   +16: Parent (4 bytes, cell index)
+    //   +20: Number of subkeys (4 bytes)
+    //   +24: Number of volatile subkeys (4 bytes)
+    //   +28: Subkey list (4 bytes, cell index from hive bin start 4096)
+    //   +32: Reserved (4 bytes, always -1)
+    //   +36: Number of values (4 bytes)
+    //   +40: Value list (4 bytes, cell index from hive bin start 4096)
+    //   +44: Security key (4 bytes, cell index)
+    //   +48: Class name/reserved (4 bytes)
+    //   +52: Max subkey name length (4 bytes)
+    //   +56: Max subkey class name length (4 bytes)
+    //   +60: Max value name length (4 bytes)
+    //   +64: Max value data length (4 bytes)
+    //   +68: Workvar (4 bytes)
+    //   +72: Key name length (2 bytes)
+    //   +74: Class name length (2 bytes)
+    //   +76: Key name (variable, ASCII or UTF-16)
     const d = cellOffset + 4;
-    if (d + 66 > view.byteLength) return;
+    if (d + 76 > view.byteLength) return;
 
     const nkSig = readUint16LE(view, d);
     if (nkSig !== 0x6B6E) return; // 'nk' in LE
 
     const lastWrite = readUint64LE(view, d + 4);
-    const subKeyCount = readUint32LE(view, d + 18);
-    const subKeyListCellIdx = readInt32LE(view, d + 26);
-    const valueCount = readUint32LE(view, d + 30);
-    const valueListCellIdx = readInt32LE(view, d + 34);
-    const keyNameLength = readUint16LE(view, d + 62);
+    const subKeyCount = readUint32LE(view, d + 20);
+    const subKeyListCellIdx = readInt32LE(view, d + 28);
+    const valueCount = readUint32LE(view, d + 36);
+    const valueListCellIdx = readInt32LE(view, d + 40);
+    const keyNameLength = readUint16LE(view, d + 72);
 
-    const keyNameAbs = d + 66;
+    const keyNameAbs = d + 76;
     if (keyNameAbs + keyNameLength > view.byteLength) return;
     const name = readASCIIZ(view, keyNameAbs, keyNameLength);
     const fullKeyPath = pathPrefix ? `${pathPrefix}\\${name}` : name;
@@ -173,11 +187,11 @@ export function parseRegistry(buffer: ArrayBuffer): RegistryData {
           if (vNameLength > 0 && vNameLength <= 512) {
             const vNameAbs = vkAbs + 24;
             if (vNameAbs + vNameLength <= view.byteLength) {
-              vName = readUTF16LE(view, vNameAbs, vNameLength);
+              vName = readRegistryValueName(view, vNameAbs, vNameLength);
             }
           }
 
-          const actualDataLength = Math.abs(vDataLength);
+          const actualDataLength = Math.min(Math.abs(vDataLength) >>> 0, MAX_VALUE_DATA_LENGTH);
           let vDataStr = '';
 
           if (vDataLength > 0 && actualDataLength > 0 && vDataCellIdx > 0 && vDataCellIdx < 0x7FFFFFFF) {
@@ -185,10 +199,11 @@ export function parseRegistry(buffer: ArrayBuffer): RegistryData {
             const dataCellAbs = FIRST_HBIN + vDataCellIdx;
             if (dataCellAbs + 4 <= view.byteLength) {
               const dataAbs = dataCellAbs + 4;
-              if (dataAbs + Math.min(actualDataLength, 64) <= view.byteLength) {
+              const safeLen = Math.min(actualDataLength, MAX_VALUE_DATA_DISPLAY);
+              if (dataAbs + safeLen <= view.byteLength) {
                 switch (vDataType) {
                   case 1: case 2:
-                    vDataStr = readUTF16LE(view, dataAbs, Math.min(actualDataLength, 256));
+                    vDataStr = readUTF16LE(view, dataAbs, safeLen);
                     break;
                   case 4:
                     vDataStr = '0x' + readUint32LE(view, dataAbs).toString(16).toUpperCase().padStart(8, '0');
@@ -197,9 +212,8 @@ export function parseRegistry(buffer: ArrayBuffer): RegistryData {
                     vDataStr = '0x' + readUint64LE(view, dataAbs).toString(16).toUpperCase().padStart(16, '0');
                     break;
                   case 3: default: {
-                    const end = Math.min(actualDataLength, 64);
-                    if (dataAbs + end <= view.byteLength) {
-                      const bytes = new Uint8Array(view.buffer, dataAbs, end);
+                    if (dataAbs + safeLen <= view.byteLength) {
+                      const bytes = new Uint8Array(view.buffer, dataAbs, safeLen);
                       vDataStr = Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join(' ');
                     }
                   }
@@ -210,7 +224,7 @@ export function parseRegistry(buffer: ArrayBuffer): RegistryData {
             vDataStr = '0x' + (vDataCellIdx >>> 0).toString(16).toUpperCase().padStart(8, '0');
           }
 
-          values.push({ name: vName, type: REG_TYPES[vDataType] || `Unknown(${vDataType})`, data: vDataStr.substring(0, 256), size: actualDataLength });
+          values.push({ name: vName, type: REG_TYPES[vDataType] || `Unknown(${vDataType})`, data: vDataStr.substring(0, MAX_VALUE_DATA_DISPLAY), size: actualDataLength });
         }
       }
     }

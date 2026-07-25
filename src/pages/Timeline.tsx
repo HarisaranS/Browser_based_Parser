@@ -27,7 +27,6 @@ export function Timeline() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [noteInput, setNoteInput] = useState('');
   const [mitreInput, setMitreInput] = useState('');
-  const [tagTargetId, setTagTargetId] = useState<string | null>(null);
 
   const grouped = useMemo(() => groupByHour(records), [records]);
 
@@ -49,6 +48,10 @@ export function Timeline() {
   const handleAddTag = (findingId: string) => {
     if (!mitreInput.trim()) return;
     const code = mitreInput.trim().toUpperCase();
+    if (!/^T\d{4}(\.\d{3})?$/.test(code)) {
+      setMitreInput('');
+      return;
+    }
     addMitreTagToRecord(findingId, code, code, 0.8);
     setMitreInput('');
   };

@@ -382,6 +382,10 @@ export async function analyzeImage(
 
   const appendedDataSize = detectAppendedData(buffer, format);
 
+  if (metadata.width === 0 || metadata.height === 0 || metadata.width > 65536 || metadata.height > 65536) {
+    throw new Error('Invalid image dimensions');
+  }
+
   const blob = new Blob([buffer.slice(0, Math.min(buffer.byteLength, ANALYSIS_SAMPLE_SIZE))], { type: metadata.mimeType });
   const bitmap = await createImageBitmap(blob);
 

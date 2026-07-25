@@ -1,6 +1,7 @@
 import type { LNKData } from '../types';
 
 const HEADER_SIZE_SIGNATURE = 0x0000004C;
+const TRACKER_SIGNATURE = 0xA0000003;
 
 function readUint16LE(view: DataView, offset: number): number {
   if (offset + 2 > view.byteLength) throw new RangeError('Out of bounds');
@@ -43,6 +44,32 @@ function readUnicodeString(view: DataView, offset: number, charCount: number): s
   return chars.join('');
 }
 
+function readVolumeLabel(view: DataView, offset: number, maxBytes: number): string {
+  // Volume labels may be stored as UTF-16LE or packed ASCII by some tools.
+  // Check byte pattern: if all bytes at odd positions are 0x00, read as UTF-16LE;
+  // otherwise read as ASCII single-byte string.
+  const maxCheck = Math.min(Math.floor(Math.max(maxBytes, 0) / 2), 32);
+  let hasOddByte = false;
+  for (let i = 0; i < maxCheck; i++) {
+    if (offset + i * 2 + 1 >= view.byteLength) break;
+    if (view.getUint8(offset + i * 2 + 1) !== 0) {
+      hasOddByte = true;
+      break;
+    }
+  }
+  if (hasOddByte) {
+    const chars: string[] = [];
+    for (let i = 0; i < maxBytes; i++) {
+      if (offset + i >= view.byteLength) break;
+      const ch = view.getUint8(offset + i);
+      if (ch === 0) break;
+      chars.push(String.fromCharCode(ch));
+    }
+    return chars.join('');
+  }
+  return readUnicodeString(view, offset, maxCheck);
+}
+
 function readAsciiString(view: DataView, offset: number, charCount: number): string {
   const safeCount = Math.min(charCount, 600);
   const chars: string[] = [];
@@ -59,6 +86,17 @@ function formatVolumeSerial(serial: number): string {
   const hi = (serial >>> 16) & 0xffff;
   const lo = serial & 0xffff;
   return `${hi.toString(16).toUpperCase().padStart(4, '0')}-${lo.toString(16).toUpperCase().padStart(4, '0')}`;
+}
+
+function extractMacFromGuid(view: DataView, offset: number): string {
+  if (offset + 16 > view.byteLength) return '';
+  const version = (view.getUint8(offset + 8) >> 4) & 0xf;
+  if (version !== 1) return '';
+  const mac: string[] = [];
+  for (let i = 10; i < 16; i++) {
+    mac.push(view.getUint8(offset + i).toString(16).padStart(2, '0'));
+  }
+  return mac.join(':').toUpperCase();
 }
 
 export function parseLNK(buffer: ArrayBuffer): LNKData {
@@ -176,10 +214,12 @@ export function parseLNK(buffer: ArrayBuffer): LNKData {
               };
               result.volumeType = driveTypes[driveType] || 'Unknown';
 
-              if (volIdSize >= 16 && volIdAbs + 16 <= linkInfoEnd) {
+              const volIdEnd = Math.min(volIdAbs + volIdSize, linkInfoEnd);
+              if (volIdSize >= 16 && volIdAbs + 16 <= volIdEnd) {
                 const labelOffset = readUint32LE(view, volIdAbs + 12);
-                if (labelOffset > 0 && volIdAbs + labelOffset + 32 <= linkInfoEnd) {
-                  result.volumeLabel = readUnicodeString(view, volIdAbs + labelOffset, 16);
+                const labelMaxBytes = volIdEnd - (volIdAbs + labelOffset);
+                if (labelOffset > 0 && labelMaxBytes >= 2 && volIdAbs + labelOffset + 2 <= volIdEnd) {
+                  result.volumeLabel = readVolumeLabel(view, volIdAbs + labelOffset, labelMaxBytes);
                 }
               }
             }
@@ -202,8 +242,8 @@ export function parseLNK(buffer: ArrayBuffer): LNKData {
                   if (lbpUnicodeOffset > 0) {
                     const lbpUnicodeAbs = offset + lbpUnicodeOffset;
                     if (lbpUnicodeAbs < linkInfoEnd) {
-                      const unicodeMaxLen = linkInfoEnd - lbpUnicodeAbs;
-                      const unicodePath = readUnicodeString(view, lbpUnicodeAbs, Math.min(unicodeMaxLen, 520));
+                      const unicodeMaxBytes = linkInfoEnd - lbpUnicodeAbs;
+                      const unicodePath = readUnicodeString(view, lbpUnicodeAbs, Math.min(Math.floor(unicodeMaxBytes / 2), 520));
                       if (unicodePath) result.targetPath = unicodePath;
                     }
                   }
@@ -280,16 +320,27 @@ export function parseLNK(buffer: ArrayBuffer): LNKData {
     }
 
     if (offset < view.byteLength - 16) {
-      while (offset + 16 <= view.byteLength) {
+      let blockSafety = 0;
+      while (offset + 16 <= view.byteLength && blockSafety < 50) {
+        blockSafety++;
         try {
           const blockSize = readUint32LE(view, offset);
           const blockSignature = readUint32LE(view, offset + 4);
           if (blockSize < 8 || blockSize > view.byteLength - offset) break;
 
-          if (blockSignature === 0xA0000003) {
+          if (blockSignature === TRACKER_SIGNATURE) {
             const machineIdOffset = offset + 16;
             if (machineIdOffset + 16 <= view.byteLength) {
               result.machineId = readAsciiString(view, machineIdOffset, 16);
+            }
+            const droidOffset = offset + 32;
+            if (droidOffset + 32 <= view.byteLength) {
+              const mac = extractMacFromGuid(view, droidOffset);
+              if (mac) result.macAddress = mac;
+              if (!mac) {
+                const birthMac = extractMacFromGuid(view, droidOffset + 16);
+                if (birthMac) result.macAddress = birthMac;
+              }
             }
             break;
           }

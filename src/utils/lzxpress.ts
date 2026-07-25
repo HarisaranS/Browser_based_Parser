@@ -1,42 +1,15 @@
 /**
- * LZXPRESS Huffman decompression utility for Windows Prefetch MAM-compressed files.
- * Implements MS-LZPRESSHUFFMAN specification.
+ * LZXPRESS Huffman decompression for Windows Prefetch MAM-compressed files.
+ * Implements MS-XCA §2.2.4 LZ77+Huffman (XPRESS_HUFF).
+ *
+ * Format (after 8-byte MAM header):
+ *   256 bytes: 512 × 4-bit Huffman code lengths (2 symbols per byte)
+ *   Bitstream: 16-bit LE chunks via 32-bit accumulator
  */
 
-class BitstreamReader {
-  private data: Uint8Array;
-  private bytePos: number;
-  private bitPos: number;
-
-  constructor(data: Uint8Array) {
-    this.data = data;
-    this.bytePos = 0;
-    this.bitPos = 0;
-  }
-
-  readBit(): number {
-    if (this.bytePos >= this.data.length) return 0;
-    const bit = (this.data[this.bytePos] >> (7 - this.bitPos)) & 1;
-    this.bitPos++;
-    if (this.bitPos >= 8) {
-      this.bitPos = 0;
-      this.bytePos++;
-    }
-    return bit;
-  }
-
-  readBits(n: number): number {
-    let result = 0;
-    for (let i = 0; i < n; i++) {
-      result = (result << 1) | this.readBit();
-    }
-    return result;
-  }
-
-  hasMore(): boolean {
-    return this.bytePos < this.data.length;
-  }
-}
+const NUM_SYMBOLS = 512;
+const MAX_CODE_BITS = 15;
+const END_MARKER = 256;
 
 interface TreeNode {
   symbol?: number;
@@ -44,97 +17,166 @@ interface TreeNode {
   right?: TreeNode;
 }
 
-function buildCanonicalHuffmanTree(
-  popCounts: number[],
-  symbolsByLength: number[][],
-): TreeNode {
-  const root: TreeNode = {};
-
-  let code = 0;
-  const startCodes: number[] = new Array(16).fill(0);
-  for (let bits = 1; bits <= 15; bits++) {
-    startCodes[bits] = code;
-    code = (code + popCounts[bits]) << 1;
+function buildTree(codeLengths: Uint8Array): TreeNode {
+  const blCount = new Array(MAX_CODE_BITS + 1).fill(0);
+  for (let i = 0; i < NUM_SYMBOLS; i++) {
+    const len = codeLengths[i];
+    if (len > 0) blCount[len]++;
   }
 
-  for (let bits = 1; bits <= 15; bits++) {
-    let currentCode = startCodes[bits];
-    for (const symbol of symbolsByLength[bits]) {
-      let node = root;
-      for (let i = bits - 1; i >= 0; i--) {
-        const bit = (currentCode >> i) & 1;
-        if (bit === 0) {
-          if (!node.left) node.left = {};
-          node = node.left;
-        } else {
-          if (!node.right) node.right = {};
-          node = node.right;
-        }
-      }
-      node.symbol = symbol;
-      currentCode++;
+  const startCode = new Array(MAX_CODE_BITS + 1).fill(0);
+  let code = 0;
+  for (let bits = 1; bits <= MAX_CODE_BITS; bits++) {
+    startCode[bits] = code;
+    code = (code + blCount[bits]) << 1;
+  }
+
+  const codes: { symbol: number; bits: number; code: number }[] = [];
+  for (let sym = 0; sym < NUM_SYMBOLS; sym++) {
+    const len = codeLengths[sym];
+    if (len > 0) {
+      codes.push({ symbol: sym, bits: len, code: startCode[len] });
+      startCode[len]++;
     }
   }
+  codes.sort((a, b) => a.bits - b.bits || a.symbol - b.symbol);
 
-  return root;
-}
-
-function decodeSymbol(tree: TreeNode, reader: BitstreamReader): number {
-  let node = tree;
-  while (node.symbol === undefined) {
-    const bit = reader.readBit();
-    node = bit === 0 ? node.left! : node.right!;
+  const root: TreeNode = {};
+  for (const { symbol, bits, code } of codes) {
+    let node = root;
+    for (let i = bits - 1; i >= 0; i--) {
+      const bit = (code >> i) & 1;
+      if (bit === 0) {
+        if (!node.left) node.left = {};
+        node = node.left;
+      } else {
+        if (!node.right) node.right = {};
+        node = node.right;
+      }
+    }
+    node.symbol = symbol;
   }
-  return node.symbol;
+  return root;
 }
 
 function lzxpressHuffmanDecompress(
   compressed: Uint8Array,
   uncompressedSize: number,
 ): Uint8Array {
+  if (compressed.length < 256) throw new Error('Compressed data too small');
+
+  const codeLengths = new Uint8Array(NUM_SYMBOLS);
+  for (let i = 0; i < 256; i++) {
+    codeLengths[2 * i] = compressed[i] & 0x0f;
+    codeLengths[2 * i + 1] = compressed[i] >> 4;
+  }
+
+  const tree = buildTree(codeLengths);
   const output = new Uint8Array(uncompressedSize);
-  let pos = 0;
-  const reader = new BitstreamReader(compressed);
+  let outPos = 0;
+  let srcPos = 256;
 
-  const mode = reader.readBit();
+  // 32-bit accumulator per MS-XCA
+  let accum = 0;
+  let extraBits = 16;
 
-  if (mode === 0) {
-    while (pos < uncompressedSize && reader.hasMore()) {
-      output[pos++] = reader.readBits(8);
+  function read16LE(): number {
+    if (srcPos + 2 > compressed.length) return 0;
+    const v = compressed[srcPos] | (compressed[srcPos + 1] << 8);
+    srcPos += 2;
+    return v;
+  }
+
+  function read8(): number {
+    if (srcPos >= compressed.length) return 0;
+    return compressed[srcPos++];
+  }
+
+  // Initialize: read 32 bits, split as top 16 + extra 16
+  function initAccum(): void {
+    accum = read16LE();
+    accum <<= 16;
+    accum |= read16LE();
+    extraBits = 16;
+  }
+
+  // Consume N bits from top, refilling when needed (per MS-XCA refill logic)
+  function consumeBits(n: number): void {
+    accum <<= n;
+    extraBits -= n;
+    if (extraBits < 0) {
+      accum |= read16LE() << (-extraBits);
+      extraBits += 16;
     }
-  } else {
-    const popCounts: number[] = [];
-    for (let i = 0; i < 16; i++) {
-      popCounts.push(reader.readBits(8));
+  }
+
+  function readTopBits(n: number): number {
+    return (accum >>> (32 - n)) & ((1 << n) - 1);
+  }
+
+  function readBit(): number {
+    const bit = readTopBits(1);
+    consumeBits(1);
+    return bit;
+  }
+
+  function readBits(n: number): number {
+    if (n === 0) return 0;
+    const result = readTopBits(n);
+    consumeBits(n);
+    return result;
+  }
+
+  function decodeSymbol(): number {
+    let node = tree;
+    if (!node.left && !node.right) return END_MARKER;
+    for (let depth = 0; depth <= MAX_CODE_BITS; depth++) {
+      const bit = readBit();
+      const child = bit === 0 ? node.left : node.right;
+      if (!child) return END_MARKER;
+      node = child;
+      if (node.symbol !== undefined) return node.symbol;
+    }
+    return END_MARKER;
+  }
+
+  initAccum();
+
+  let safety = 0;
+  while (outPos < uncompressedSize && safety < uncompressedSize * 3) {
+    safety++;
+    const symbol = decodeSymbol();
+    if (symbol === undefined || symbol === END_MARKER) break;
+
+    if (symbol < END_MARKER) {
+      output[outPos++] = symbol;
+      continue;
     }
 
-    const symbolsByLength: number[][] = Array.from({ length: 16 }, () => []);
-    for (let len = 0; len < 16; len++) {
-      for (let i = 0; i < popCounts[len]; i++) {
-        symbolsByLength[len].push(reader.readBits(8));
+    const matchVal = symbol - END_MARKER;
+    let matchLen = (matchVal & 0x0f) + 3;
+    const offsetBits = (matchVal >> 4) & 0x0f;
+
+    if (matchLen === 18) {
+      let extra = read8();
+      if (extra === 0xff) {
+        extra = read8() | (read8() << 8);
       }
+      matchLen = extra + 18;
     }
 
-    const tree = buildCanonicalHuffmanTree(popCounts, symbolsByLength);
+    let offset: number;
+    if (offsetBits > 0) {
+      offset = (1 << offsetBits) + readBits(offsetBits);
+    } else {
+      offset = 1;
+    }
 
-    while (pos < uncompressedSize && reader.hasMore()) {
-      const symbol = decodeSymbol(tree, reader);
-
-      if (symbol < 256) {
-        output[pos++] = symbol;
-      } else {
-        let matchLen: number;
-        if (symbol <= 259) {
-          matchLen = (symbol - 256) * 4 + reader.readBits(2) + 2;
-        } else {
-          matchLen = symbol - 253;
-        }
-        const distance = reader.readBits(15) + 1;
-        const src = pos - distance;
-        for (let i = 0; i < matchLen && pos < uncompressedSize; i++) {
-          output[pos++] = output[src + i];
-        }
-      }
+    const src = outPos - offset;
+    if (src < 0) break;
+    const safeLen = Math.min(matchLen, uncompressedSize - outPos);
+    for (let i = 0; i < safeLen; i++) {
+      output[outPos++] = output[src + i];
     }
   }
 

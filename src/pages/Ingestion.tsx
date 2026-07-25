@@ -16,7 +16,6 @@ function safeId(): string {
 export function Ingestion() {
   const store = useForensicStore();
   const [dragOver, setDragOver] = useState(false);
-  const [entropyWarning, setEntropyWarning] = useState<{ name: string; entropy: number } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const processFile = useCallback(async (file: File) => {
@@ -74,10 +73,6 @@ export function Ingestion() {
 
       store.addRecords(findings);
       store.updateFile(fileId, { status: 'complete', recordCount: findings.length });
-
-      if (detectedType === 'image' && entropy > 7.8) {
-        setEntropyWarning({ name: file.name, entropy });
-      }
     } catch (err) {
       store.updateFile(fileId, {
         status: 'error',
@@ -219,18 +214,6 @@ export function Ingestion() {
         </div>
       )}
 
-      {/* Entropy Alert Banner */}
-      {entropyWarning && (
-        <div className="bg-severity-high/10 border border-severity-high/20 p-4 rounded-xl flex items-start gap-3">
-          <AlertTriangle className="w-5 h-5 text-severity-high mt-0.5 shrink-0" />
-          <div>
-            <h4 className="text-xs font-bold uppercase tracking-wider text-severity-high">High Shannon Entropy Warning</h4>
-            <p className="text-xs text-text-secondary mt-1 leading-relaxed">
-              Shannon Entropy of <span className="font-mono font-bold">{entropyWarning.entropy.toFixed(3)}</span> detected in file <span className="font-mono font-bold text-text-primary">{entropyWarning.name}</span>. This exceeds standard metadata values, indicating potential payload encryption, packed binaries, or steganography content.
-            </p>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

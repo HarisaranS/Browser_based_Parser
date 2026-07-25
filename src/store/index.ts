@@ -57,7 +57,7 @@ interface ForensicState {
 
 const defaultCase: CaseMetadata = {
   caseId: 'PWN-2026-084',
-  caseName: 'Operation Blackpearl',
+  caseName: 'Operation BlackPerl',
   examinerName: '',
   description: '',
   createdAt: new Date().toISOString(),

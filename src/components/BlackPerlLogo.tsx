@@ -1,4 +1,4 @@
-export function BlackPearlLogo({ className = '' }: { className?: string }) {
+export function BlackPerlLogo({ className = '' }: { className?: string }) {
   return (
     <img 
       src="/logo.png" 

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Shield, LayoutDashboard, Upload, Clock, Table2, Network, Download, Compass, NotebookPen, ScanSearch, Sun, Moon, ChevronLeft, Menu } from 'lucide-react';
 import { useForensicStore } from '../store';
-import { BlackPearlLogo } from './BlackPearlLogo';
+import { BlackPerlLogo } from './BlackPerlLogo';
 import type { Page } from '../types';
 
 const NAV_ITEMS: { page: Page; label: string; icon: typeof Shield }[] = [
@@ -26,7 +26,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <div className="border-b border-border-subtle p-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3 overflow-hidden">
-              <BlackPearlLogo className="h-9 w-9 shrink-0" />
+              <BlackPerlLogo className="h-9 w-9 shrink-0" />
               {sidebarOpen && (
                 <div className="animate-fade-in whitespace-nowrap">
                   <div className="text-sm font-semibold tracking-wide text-text-primary">PWNDORA</div>

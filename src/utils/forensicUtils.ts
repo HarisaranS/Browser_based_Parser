@@ -150,3 +150,24 @@ export function extractEntities(records: ForensicFinding[]): Map<string, { type:
 
   return entityMap;
 }
+
+export function groupByDate(records: ForensicFinding[]): Map<string, ForensicFinding[]> {
+  const groups = new Map<string, ForensicFinding[]>();
+  const sorted = [...records].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+
+  for (const r of sorted) {
+    try {
+      const d = new Date(r.timestamp);
+      const dateKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const existing = groups.get(dateKey) || [];
+      existing.push(r);
+      groups.set(dateKey, existing);
+    } catch {
+      const key = r.timestamp.substring(0, 10);
+      const existing = groups.get(key) || [];
+      existing.push(r);
+      groups.set(key, existing);
+    }
+  }
+  return groups;
+}

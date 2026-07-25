@@ -5,6 +5,10 @@ interface ForensicState {
   page: Page;
   setPage: (p: Page) => void;
 
+  theme: 'dark' | 'light';
+  setTheme: (t: 'dark' | 'light') => void;
+  toggleTheme: () => void;
+
   files: IngestedFile[];
   addFile: (f: IngestedFile) => void;
   updateFile: (id: string, updates: Partial<IngestedFile>) => void;
@@ -53,9 +57,9 @@ interface ForensicState {
 
 const defaultCase: CaseMetadata = {
   caseId: 'PWN-2026-084',
-  caseName: 'Operation Nightfall',
+  caseName: 'Operation Blackpearl',
   examinerName: '',
-  description: 'Suspicious after-hours RDP logon detected from external IP followed by data staging. Investigate persistence mechanisms and exfiltration vectors.',
+  description: '',
   createdAt: new Date().toISOString(),
   updatedAt: new Date().toISOString(),
 };
@@ -63,6 +67,25 @@ const defaultCase: CaseMetadata = {
 export const useForensicStore = create<ForensicState>((set) => ({
   page: 'war-room',
   setPage: (p) => set({ page: p }),
+
+  theme: 'dark',
+  setTheme: (t) => {
+    set({ theme: t });
+    if (t === 'light') {
+      document.documentElement.classList.add('light');
+    } else {
+      document.documentElement.classList.remove('light');
+    }
+  },
+  toggleTheme: () => set((s) => {
+    const nextTheme = s.theme === 'dark' ? 'light' : 'dark';
+    if (nextTheme === 'light') {
+      document.documentElement.classList.add('light');
+    } else {
+      document.documentElement.classList.remove('light');
+    }
+    return { theme: nextTheme };
+  }),
 
   files: [],
   addFile: (f) => set((s) => ({ files: [...s.files, f] })),

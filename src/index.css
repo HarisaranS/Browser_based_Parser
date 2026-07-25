@@ -1,35 +1,86 @@
 @import "tailwindcss";
 
 @theme {
-  --color-canvas: #0B0C0E;
-  --color-surface: #15171C;
-  --color-hover: #1C1F26;
-  --color-tertiary: #232730;
-  --color-border-subtle: #2A2E38;
-  --color-border-active: #3B404D;
-  --color-text-primary: #F0F2F5;
-  --color-text-secondary: #9CA3AF;
-  --color-text-muted: #6B7280;
-  --color-accent: #00E676;
-  --color-accent-hover: #00C964;
-  --color-severity-critical: #f43f5e;
-  --color-severity-high: #f97316;
-  --color-severity-medium: #eab308;
-  --color-severity-low: #22c55e;
-  --color-severity-info: #0ea5e9;
+  --color-canvas: var(--canvas);
+  --color-canvas-bg: var(--canvas-bg);
+  --color-surface: var(--surface);
+  --color-sidebar: var(--sidebar-bg);
+  --color-hover: var(--hover);
+  --color-tertiary: var(--tertiary);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-active: var(--border-active);
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-severity-critical: var(--severity-critical);
+  --color-severity-high: var(--severity-high);
+  --color-severity-medium: var(--severity-medium);
+  --color-severity-low: var(--severity-low);
+  --color-severity-info: var(--severity-info);
 }
 
-html, body, #root {
+:root {
+  --canvas: #050608; /* Obsidian black background matching logo */
+  --canvas-bg: linear-gradient(135deg, #050608 0%, #0F1116 100%);
+  --surface: #101218; /* Dark charcoal surfaces matching logo wings */
+  --sidebar-bg: #090B0F; /* Sleek black sidebar */
+  --hover: #171B26;
+  --tertiary: #1E2333;
+  --border-subtle: #161922;
+  --border-active: #2A3042;
+  --text-primary: #F1F4F9;
+  --text-secondary: #94A3B8;
+  --text-muted: #64748B;
+  --accent: #00F59B; /* Exact mint green from the BlackPerl logo */
+  --accent-hover: #00D586;
+  --severity-critical: #F43F5E;
+  --severity-high: #F97316;
+  --severity-medium: #EAB308;
+  --severity-low: #10B981;
+  --severity-info: #0EA5E9;
+}
+
+:root.light {
+  --canvas: #F3F6F4; /* Soft, clean sage-mint canvas base */
+  --canvas-bg: linear-gradient(135deg, #ECF2EE 0%, #F8FAF8 100%);
+  --surface: #FFFFFF; /* Crisp white cards for maximum contrast */
+  --sidebar-bg: #E2EEE5; /* Sophisticated light sage-mint sidebar for clean light theme styling */
+  --hover: #E7EFEA; /* Pastel mint-slate hover states */
+  --tertiary: #DFE8E2;
+  --border-subtle: #E2EAE5; /* Extremely clean, soft borders */
+  --border-active: #C1D0C6; /* Mid sage-slate active borders */
+  --text-primary: #121C17; /* Rich graphite-green primary text */
+  --text-secondary: #4A5B51; /* Muted sage-slate secondary text */
+  --text-muted: #82968A;
+  --accent: #00965E; /* Premium brand emerald green with excellent readability */
+  --accent-hover: #007D4E;
+  --severity-critical: #DC2626;
+  --severity-high: #EA580C;
+  --severity-medium: #D97706;
+  --severity-low: #059669;
+  --severity-info: #0284C7;
+}
+
+html {
+  zoom: 1.15;
+  height: 100%;
+  overflow: hidden;
+}
+
+body, #root {
   margin: 0;
   padding: 0;
-  background: var(--color-canvas);
-  color: var(--color-text-primary);
-  font-family: 'Inter', 'JetBrains Mono', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  height: 100vh;
+  background-color: #FFFFFF; /* Fallback baseline base color under the translucent canvas */
+  background: var(--canvas-bg);
+  color: var(--text-primary);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  height: 100%;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  font-size: 14px;
+  font-size: 13.5px;
 }
 
 ::-webkit-scrollbar { width: 5px; height: 5px; }

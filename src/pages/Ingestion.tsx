@@ -3,7 +3,7 @@ import { Upload, FileText, Trash2, AlertTriangle, CheckCircle2, Loader2 } from '
 import { useForensicStore } from '../store';
 import { calculateSHA256, calculateShannonEntropy, readMagicBytes } from '../utils/forensicUtils';
 import { detectFileType } from '../parsers';
-import type { IngestedFile, ArtifactType, ForensicFinding } from '../types';
+import type { IngestedFile, ForensicFinding } from '../types';
 
 const MAX_FILE_SIZE = 256 * 1024 * 1024;
 const MAX_TOTAL_SIZE = 512 * 1024 * 1024;
@@ -108,16 +108,17 @@ export function Ingestion() {
   }, [processFile]);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6 animate-fade-in text-text-primary">
+      {/* Upload Zone */}
       <div
         onDrop={handleDrop}
         onDragOver={handleDragOver}
         onDragLeave={() => setDragOver(false)}
         onClick={() => inputRef.current?.click()}
-        className={`border-2 border-dashed rounded p-12 text-center cursor-pointer transition-colors ${
+        className={`border-2 border-dashed rounded-2xl p-10 text-center cursor-pointer transition-all duration-300 ${
           dragOver
-            ? 'border-[#00E676] bg-[#00E676]/5'
-            : 'border-[#2A2E38] hover:border-[#3B404D] bg-[#15171C]'
+            ? 'border-accent bg-accent/5 shadow-[0_0_15px_rgba(0,245,155,0.05)]'
+            : 'border-border-subtle hover:border-border-active bg-surface hover:bg-hover/20'
         }`}
       >
         <input
@@ -128,81 +129,104 @@ export function Ingestion() {
           onChange={handleFileInput}
           className="hidden"
         />
-        <Upload className={`w-10 h-10 mx-auto mb-3 ${dragOver ? 'text-[#00E676]' : 'text-[#6B7280]'}`} />
-        <p className="text-sm text-[#F0F2F5] font-medium mb-1">Drop forensic artifacts here or click to browse</p>
-        <p className="text-xs text-[#6B7280]">Supports .lnk, .evtx, .pf, .dat, .hiv, .png, .jpg, .bmp</p>
+        <Upload className={`w-10 h-10 mx-auto mb-4 transition-colors ${dragOver ? 'text-accent' : 'text-text-muted'}`} />
+        <p className="text-sm text-text-primary font-bold mb-1">Drag and drop forensic files or click to navigate</p>
+        <p className="text-xs text-text-muted">Compatible extensions: .lnk, .evtx, .pf, .reg, .hiv, .png, .jpg, .bmp (Max 256MB per file)</p>
       </div>
 
+      {/* Ingestion Table */}
       {store.files.length > 0 && (
-        <div className="bg-[#15171C] border border-[#2A2E38] rounded overflow-hidden">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="bg-[#1C1F26] text-[#9CA3AF] text-xs uppercase tracking-wider">
-                <th className="px-4 py-2.5 text-left font-medium">File</th>
-                <th className="px-4 py-2.5 text-left font-medium">Size</th>
-                <th className="px-4 py-2.5 text-left font-medium">Magic Bytes</th>
-                <th className="px-4 py-2.5 text-left font-medium">SHA-256</th>
-                <th className="px-4 py-2.5 text-left font-medium">Status</th>
-                <th className="px-4 py-2.5 text-right font-medium">Records</th>
-                <th className="px-4 py-2.5 w-10"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {store.files.map((f) => (
-                <tr key={f.id} className="border-t border-[#2A2E38] hover:bg-[#1C1F26]">
-                  <td className="px-4 py-2.5 font-mono text-[#F0F2F5] text-xs">
-                    <FileText className="w-3.5 h-3.5 inline mr-1.5 text-[#6B7280]" />
-                    {f.name}
-                  </td>
-                  <td className="px-4 py-2.5 font-mono text-[#9CA3AF] text-xs">
-                    {f.size > 1048576 ? `${(f.size / 1048576).toFixed(1)} MB` : `${(f.size / 1024).toFixed(1)} KB`}
-                  </td>
-                  <td className="px-4 py-2.5 font-mono text-[#9CA3AF] text-xs">{f.magicBytes || '...'}</td>
-                  <td className="px-4 py-2.5 font-mono text-[#6B7280] text-xs max-w-[120px] truncate">
-                    {f.sha256 ? `${f.sha256.substring(0, 16)}...` : '...'}
-                  </td>
-                  <td className="px-4 py-2.5">
-                    {f.status === 'hashing' || f.status === 'parsing' ? (
-                      <span className="inline-flex items-center gap-1.5 text-xs text-sky-500">
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                        {f.status === 'hashing' ? 'Hashing...' : 'Parsing...'}
-                      </span>
-                    ) : f.status === 'error' ? (
-                      <span className="text-xs text-rose-500 flex items-center gap-1">
-                        <AlertTriangle className="w-3 h-3" />
-                        Error
-                      </span>
-                    ) : (
-                      <span className="text-xs text-emerald-500 flex items-center gap-1">
-                        <CheckCircle2 className="w-3 h-3" />
-                        Complete
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2.5 font-mono text-xs text-right text-[#9CA3AF]">
-                    {f.recordCount > 0 ? f.recordCount : '—'}
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <button
-                      onClick={(e) => { e.stopPropagation(); store.removeFile(f.id); }}
-                      className="p-1 text-[#6B7280] hover:text-rose-500 transition-colors"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </td>
+        <div className="bg-surface border border-border-subtle rounded-2xl overflow-hidden shadow-sm">
+          <div className="px-5 py-3.5 border-b border-border-subtle flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wider text-text-primary">Evidence Pipeline Ingestion Queue</span>
+            <div className="flex items-center gap-3">
+              <span className="text-[10px] text-text-muted font-mono bg-canvas px-2.5 py-1 rounded border border-border-subtle">{store.files.length} Ingested Elements</span>
+              <button
+                onClick={() => store.clearAll()}
+                className="text-[10px] font-bold text-severity-critical border border-severity-critical/20 bg-severity-critical/5 px-2.5 py-1 rounded-xl hover:bg-severity-critical/10 transition-colors cursor-pointer"
+              >
+                Clear Pipeline
+              </button>
+            </div>
+          </div>
+          
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="bg-hover/50 text-text-secondary border-b border-border-subtle text-[10px] uppercase font-bold tracking-wider">
+                  <th className="px-5 py-3 text-left font-semibold">Artifact Name</th>
+                  <th className="px-5 py-3 text-left font-semibold">Size</th>
+                  <th className="px-5 py-3 text-left font-semibold">Magic Signature</th>
+                  <th className="px-5 py-3 text-left font-semibold">SHA-256 Digest</th>
+                  <th className="px-5 py-3 text-left font-semibold">Entropy</th>
+                  <th className="px-5 py-3 text-left font-semibold">Parsing Status</th>
+                  <th className="px-5 py-3 text-right font-semibold">Extracted Records</th>
+                  <th className="px-5 py-3 w-10"></th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-border-subtle">
+                {store.files.map((f) => (
+                  <tr key={f.id} className="hover:bg-hover/40 transition-colors">
+                    <td className="px-5 py-3 font-mono text-text-primary font-medium flex items-center gap-2">
+                      <FileText className="w-3.5 h-3.5 text-text-muted shrink-0" />
+                      {f.name}
+                    </td>
+                    <td className="px-5 py-3 font-mono text-text-secondary">
+                      {f.size > 1048576 ? `${(f.size / 1048576).toFixed(2)} MB` : `${(f.size / 1024).toFixed(1)} KB`}
+                    </td>
+                    <td className="px-5 py-3 font-mono text-text-secondary">{f.magicBytes || 'Computing...'}</td>
+                    <td className="px-5 py-3 font-mono text-text-muted max-w-[140px] truncate" title={f.sha256}>
+                      {f.sha256 || 'Hashing...'}
+                    </td>
+                    <td className="px-5 py-3 font-mono text-text-secondary">
+                      {f.entropy > 0 ? f.entropy.toFixed(3) : 'Calculating...'}
+                    </td>
+                    <td className="px-5 py-3">
+                      {f.status === 'hashing' || f.status === 'parsing' ? (
+                        <span className="inline-flex items-center gap-1.5 text-severity-info">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          {f.status === 'hashing' ? 'Hashing...' : 'Parsing...'}
+                        </span>
+                      ) : f.status === 'error' ? (
+                        <span className="inline-flex items-center gap-1 text-severity-critical">
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                          Error
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-accent">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Complete
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-5 py-3 font-mono text-right text-text-secondary font-semibold">
+                      {f.recordCount > 0 ? f.recordCount.toLocaleString() : '—'}
+                    </td>
+                    <td className="px-5 py-3">
+                      <button
+                        onClick={(e) => { e.stopPropagation(); store.removeFile(f.id); }}
+                        className="p-1 text-text-muted hover:text-severity-critical transition-colors cursor-pointer"
+                        title="Delete file"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
+      {/* Entropy Alert Banner */}
       {entropyWarning && (
-        <div className="bg-amber-500/10 border-l-2 border-amber-500 p-3 rounded-r">
-          <div className="flex items-start gap-2">
-            <AlertTriangle className="w-4 h-4 text-amber-500 mt-0.5 shrink-0" />
-            <p className="text-sm text-amber-500">
-              Shannon Entropy of {entropyWarning.entropy.toFixed(2)} detected in <span className="font-mono font-medium">{entropyWarning.name}</span>. Possible steganography or encrypted payload.
+        <div className="bg-severity-high/10 border border-severity-high/20 p-4 rounded-xl flex items-start gap-3">
+          <AlertTriangle className="w-5 h-5 text-severity-high mt-0.5 shrink-0" />
+          <div>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-severity-high">High Shannon Entropy Warning</h4>
+            <p className="text-xs text-text-secondary mt-1 leading-relaxed">
+              Shannon Entropy of <span className="font-mono font-bold">{entropyWarning.entropy.toFixed(3)}</span> detected in file <span className="font-mono font-bold text-text-primary">{entropyWarning.name}</span>. This exceeds standard metadata values, indicating potential payload encryption, packed binaries, or steganography content.
             </p>
           </div>
         </div>

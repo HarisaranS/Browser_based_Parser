@@ -4,6 +4,17 @@
 
 All parsing runs in the browser. No evidence leaves the machine.
 
+## Live production
+
+**Production URL:** [https://zerotrace-six.vercel.app](https://zerotrace-six.vercel.app)
+
+Zerotrace is highly suitable for production-grade forensic triage:
+
+- Fully static SPA deploy (Vercel) — no backend to operate or patch  
+- Evidence never leaves the analyst workstation (browser-only crypto + parsers)  
+- Typed TypeScript build with Web Workers and WASM for heavy EVTX workloads  
+- Formal PDF / JSON / CSV / Markdown export ready for case handoff  
+
 ## Features
 
 | Area | What it does |

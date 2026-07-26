@@ -8,6 +8,7 @@ import { FindingsMatrix } from './pages/FindingsMatrix';
 import { EntityCorrelation } from './pages/EntityCorrelation';
 import { EvidenceExport } from './pages/EvidenceExport';
 import { AnalystWorkspace } from './pages/AnalystWorkspace';
+import { Steganography } from './pages/Steganography';
 
 const PAGE_COMPONENTS: Record<string, React.FC> = {
   'dashboard': Dashboard,
@@ -15,6 +16,7 @@ const PAGE_COMPONENTS: Record<string, React.FC> = {
   'ingestion': Ingestion,
   'timeline': Timeline,
   'findings': FindingsMatrix,
+  'stego': Steganography,
   'correlation': EntityCorrelation,
   'workspace': AnalystWorkspace,
   'export': EvidenceExport,

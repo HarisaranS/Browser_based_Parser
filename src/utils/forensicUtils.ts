@@ -1,4 +1,5 @@
 import type { ForensicFinding, MitreTag } from '../types';
+import { MITRE_TECHNIQUES } from '../data/mitre';
 
 export async function calculateSHA256(file: File): Promise<string> {
   const buffer = await file.arrayBuffer();
@@ -170,4 +171,20 @@ export function groupByDate(records: ForensicFinding[]): Map<string, ForensicFin
     }
   }
   return groups;
+}
+
+/** Normalize a MITRE technique ID (accepts "T1059", "t1059", "1059", "T1059.001"). */
+export function normalizeMitreCode(raw: string): string | null {
+  let code = raw.trim().toUpperCase().replace(/\s+/g, '');
+  if (/^\d{4}(\.\d{3})?$/.test(code)) code = `T${code}`;
+  if (!/^T\d{4}(\.\d{3})?$/.test(code)) return null;
+  return code;
+}
+
+export function lookupMitreName(code: string, fallback = ''): string {
+  const fromCatalog = MITRE_TECHNIQUES.find((t) => t.id === code);
+  if (fromCatalog) return fromCatalog.name;
+  const known = MITRE_HEURISTICS.find((h) => h.code === code);
+  if (known) return known.name;
+  return fallback.trim() || code;
 }

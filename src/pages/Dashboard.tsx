@@ -21,7 +21,7 @@ export function Dashboard() {
 
   const saveMeta = () => {
     updateCaseMeta({
-      caseName: caseName.trim() || 'Operation Blackpearl',
+      caseName: caseName.trim() || 'Operation BlackPerl',
       caseId: caseId.trim() || 'PWN-2026-084',
       examinerName: examinerName.trim(),
       description: description.trim() || 'No description provided.',

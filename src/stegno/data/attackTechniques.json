@@ -1,0 +1,110 @@
+[
+  {
+    "id": "T1547.009",
+    "name": "Boot or Logon Autostart Execution: Shortcut Modification",
+    "tactic": "Persistence",
+    "description": "LNK shortcuts in startup folders or replacing legitimate shortcuts to execute attacker code at logon."
+  },
+  {
+    "id": "T1204.002",
+    "name": "User Execution: Malicious File",
+    "tactic": "Execution",
+    "description": "Victim double-clicks a malicious LNK file, often delivered via USB or email."
+  },
+  {
+    "id": "T1099",
+    "name": "Timestomp",
+    "tactic": "Defense Evasion",
+    "description": "Manipulation of file timestamps to obscure activity, visible via LNK creation/access/write times."
+  },
+  {
+    "id": "T1078",
+    "name": "Valid Accounts",
+    "tactic": "Persistence / Lateral Movement",
+    "description": "Use of legitimate credentials; event 4624/4625 logons reveal account usage and source IPs."
+  },
+  {
+    "id": "T1110",
+    "name": "Brute Force",
+    "tactic": "Credential Access",
+    "description": "Repeated failed logons (4625) indicating password-spray or brute-force against accounts."
+  },
+  {
+    "id": "T1021.001",
+    "name": "Remote Desktop Protocol",
+    "tactic": "Lateral Movement",
+    "description": "LogonType 10 in 4624/4625 points to RDP-based interactive access from remote hosts."
+  },
+  {
+    "id": "T1059.003",
+    "name": "Command and Scripting Interpreter: Windows Command Shell",
+    "tactic": "Execution",
+    "description": "CommandLine from 4688 reveals cmd.exe / powershell execution of malicious commands."
+  },
+  {
+    "id": "T1059.001",
+    "name": "Command and Scripting Interpreter: PowerShell",
+    "tactic": "Execution",
+    "description": "PowerShell invocations captured in 4688 CommandLine; common in living-off-the-land attacks."
+  },
+  {
+    "id": "T1053.005",
+    "name": "Scheduled Task/Job: Scheduled Task",
+    "tactic": "Execution / Persistence",
+    "description": "Event 4698 task creation; frequently abused to run attacker payloads on a schedule."
+  },
+  {
+    "id": "T1543.003",
+    "name": "Create or Modify System Process: Windows Service",
+    "tactic": "Persistence / Privilege Escalation",
+    "description": "Event 7045 service installation; inspect ImagePath for attacker-controlled binaries."
+  },
+  {
+    "id": "T1136.001",
+    "name": "Create Account: Local Account",
+    "tactic": "Persistence",
+    "description": "Event 4720 account creation; backdoor accounts created after initial compromise."
+  },
+  {
+    "id": "T1070.001",
+    "name": "Indicator Removal: Clear Windows Event Logs",
+    "tactic": "Defense Evasion",
+    "description": "Absence of expected events or service-stop patterns may indicate log tampering."
+  },
+  {
+    "id": "T1090",
+    "name": "Proxy",
+    "tactic": "Command and Control",
+    "description": "Remote IPs in 4624/4625 may reveal C2 or external pivot hosts."
+  },
+  {
+    "id": "T1027",
+    "name": "Obfuscated Files or Information",
+    "tactic": "Defense Evasion",
+    "description": "Suspicious command-line obfuscation (base64, encoded PowerShell) in 4688 CommandLine."
+  },
+  {
+    "id": "T1490",
+    "name": "Inhibit System Recovery",
+    "tactic": "Impact",
+    "description": "Account or service changes preceding ransomware; correlate 4720/7045 with impact events."
+  },
+  {
+    "id": "T1003",
+    "name": "OS Credential Dumping",
+    "tactic": "Credential Access",
+    "description": "Unusual service or process creation (7045/4688) may precede credential theft tooling."
+  },
+  {
+    "id": "T1560",
+    "name": "Archive Collected Data",
+    "tactic": "Collection",
+    "description": "USB/LNK-driven exfil; process creation of archive tools is a precursor to data staging."
+  },
+  {
+    "id": "T1020",
+    "name": "Automated Exfiltration",
+    "tactic": "Exfiltration",
+    "description": "Scheduled tasks (4698) configured to move data to removable media or remote shares."
+  }
+]

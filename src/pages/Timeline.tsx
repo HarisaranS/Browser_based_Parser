@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react';
 import { ChevronDown, ChevronRight, StickyNote, X, Filter, Search } from 'lucide-react';
 import { useForensicStore } from '../store';
-import { groupByDate } from '../utils/forensicUtils';
+import { groupByDate, normalizeMitreCode, lookupMitreName } from '../utils/forensicUtils';
 import type { ForensicFinding } from '../types';
 
 const TYPE_BORDER: Record<string, string> = {
@@ -98,6 +98,7 @@ export function Timeline() {
   const [noteInput, setNoteInput] = useState('');
   const [mitreInput, setMitreInput] = useState('');
   const [mitreNameInput, setMitreNameInput] = useState('');
+  const [mitreError, setMitreError] = useState('');
   
   const [searchQuery, setSearchQuery] = useState('');
   const [startTime, setStartTime] = useState('');
@@ -155,16 +156,21 @@ export function Timeline() {
   };
 
   const handleAddTag = (findingId: string) => {
-    if (!mitreInput.trim()) return;
-    const code = mitreInput.trim().toUpperCase();
-    if (!/^T\d{4}(\.\d{3})?$/.test(code)) {
-      setMitreInput('');
+    setMitreError('');
+    if (!mitreInput.trim()) {
+      setMitreError('Enter a technique ID (e.g. T1059)');
       return;
     }
-    const name = mitreNameInput.trim() || code;
+    const code = normalizeMitreCode(mitreInput);
+    if (!code) {
+      setMitreError('Invalid format. Use T1059 or T1059.001');
+      return;
+    }
+    const name = lookupMitreName(code, mitreNameInput);
     addMitreTagToRecord(findingId, code, name, 0.8);
     setMitreInput('');
     setMitreNameInput('');
+    setMitreError('');
   };
 
   if (records.length === 0) {
@@ -378,7 +384,7 @@ export function Timeline() {
                   <p className="text-text-secondary text-xs leading-relaxed bg-canvas/30 p-3 rounded-xl border border-border-subtle">{currentModalRecord.forensicSignificance}</p>
                 </div>
                 
-                {currentModalRecord.mitreTags.length > 0 && (
+                {currentModalRecord.mitreTags?.length > 0 && (
                   <div className="sm:col-span-2">
                     <span className="text-text-muted font-bold uppercase tracking-wider block mb-2">MITRE ATT&CK Mapping</span>
                     <div className="flex flex-wrap gap-2">
@@ -391,7 +397,7 @@ export function Timeline() {
                   </div>
                 )}
                 
-                {currentModalRecord.notes.length > 0 && (
+                {currentModalRecord.notes?.length > 0 && (
                   <div className="sm:col-span-2">
                     <span className="text-text-muted font-bold uppercase tracking-wider block mb-2">Analyst Log Entries</span>
                     <div className="space-y-2">
@@ -422,6 +428,7 @@ export function Timeline() {
                     />
                   </div>
                   <button
+                    type="button"
                     onClick={() => handleAddNote(currentModalRecord.id)}
                     disabled={!noteInput.trim()}
                     className="px-4 py-2 bg-hover border border-border-subtle text-text-primary text-xs font-bold rounded-xl hover:border-accent transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
@@ -430,34 +437,40 @@ export function Timeline() {
                   </button>
                 </div>
 
-                <div className="flex gap-2 items-end flex-wrap">
-                  <div>
-                    <span className="text-[10px] text-text-muted font-bold uppercase tracking-wider block mb-1">Technique ID</span>
-                    <input
-                      value={mitreInput}
-                      onChange={(e) => setMitreInput(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === 'Enter') handleAddTag(currentModalRecord.id); }}
-                      placeholder="T1059"
-                      className="w-28 bg-canvas border border-border-subtle text-text-primary text-xs rounded-xl px-3 py-2 focus:border-accent outline-none font-mono"
-                    />
+                <div className="space-y-1.5">
+                  <div className="flex gap-2 items-end flex-wrap">
+                    <div>
+                      <span className="text-[10px] text-text-muted font-bold uppercase tracking-wider block mb-1">Technique ID</span>
+                      <input
+                        value={mitreInput}
+                        onChange={(e) => { setMitreInput(e.target.value); setMitreError(''); }}
+                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddTag(currentModalRecord.id); } }}
+                        placeholder="T1059"
+                        className={`w-28 bg-canvas border text-text-primary text-xs rounded-xl px-3 py-2 focus:border-accent outline-none font-mono ${mitreError ? 'border-severity-critical' : 'border-border-subtle'}`}
+                      />
+                    </div>
+                    <div className="flex-1 min-w-[160px]">
+                      <span className="text-[10px] text-text-muted font-bold uppercase tracking-wider block mb-1">Technique Name</span>
+                      <input
+                        value={mitreNameInput}
+                        onChange={(e) => setMitreNameInput(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddTag(currentModalRecord.id); } }}
+                        placeholder="e.g. Command and Scripting Interpreter"
+                        className="w-full bg-canvas border border-border-subtle text-text-primary text-xs rounded-xl px-3 py-2 focus:border-accent outline-none"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleAddTag(currentModalRecord.id)}
+                      disabled={!mitreInput.trim()}
+                      className="px-4 py-2 bg-accent/15 border border-accent/30 text-accent text-xs font-bold rounded-xl hover:bg-accent/25 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      Map MITRE
+                    </button>
                   </div>
-                  <div className="flex-1 min-w-[160px]">
-                    <span className="text-[10px] text-text-muted font-bold uppercase tracking-wider block mb-1">Technique Name</span>
-                    <input
-                      value={mitreNameInput}
-                      onChange={(e) => setMitreNameInput(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === 'Enter') handleAddTag(currentModalRecord.id); }}
-                      placeholder="e.g. Command and Scripting Interpreter"
-                      className="w-full bg-canvas border border-border-subtle text-text-primary text-xs rounded-xl px-3 py-2 focus:border-accent outline-none"
-                    />
-                  </div>
-                  <button
-                    onClick={() => handleAddTag(currentModalRecord.id)}
-                    disabled={!mitreInput.trim()}
-                    className="px-4 py-2 bg-hover border border-border-subtle text-text-primary text-xs font-bold rounded-xl hover:border-accent transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    Map MITRE
-                  </button>
+                  {mitreError && (
+                    <p className="text-[10px] text-severity-critical font-medium">{mitreError}</p>
+                  )}
                 </div>
               </div>
             </div>

@@ -1,6 +1,6 @@
 export type ArtifactType = 'lnk' | 'registry' | 'evtx' | 'prefetch' | 'image' | 'unknown';
 export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info';
-export type Page = 'dashboard' | 'war-room' | 'ingestion' | 'timeline' | 'findings' | 'correlation' | 'workspace' | 'export';
+export type Page = 'dashboard' | 'war-room' | 'ingestion' | 'timeline' | 'findings' | 'correlation' | 'workspace' | 'export' | 'stego';
 
 export interface MitreTag {
   code: string;
